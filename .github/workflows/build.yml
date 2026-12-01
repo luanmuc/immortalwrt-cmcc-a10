@@ -119,7 +119,12 @@ jobs:
             APT_LISTCHANGES_FRONTEND=none \
             timeout 2700 bash /tmp/init_build_environment.sh
           sudo apt-get -yqq install ccache zstd
+          if ! command -v upx >/dev/null 2>&1; then
+            sudo apt-get -yqq install upx-ucl
+            sudo ln -sf /usr/bin/upx-ucl /usr/bin/upx
+          fi
           ccache --version | head -1
+          upx --version | head -1 || true
 
       - name: Parallel jobs
         id: jobs

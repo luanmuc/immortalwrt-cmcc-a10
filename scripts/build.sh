@@ -54,7 +54,7 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 		--channel)         CHANNEL="${2:?缺少通道}"; shift 2 ;;
 		--release)         RELEASE="${2:?缺少 yes/no}"; shift 2 ;;
-		--source-commit)   SOURCE_COMMIT="${2:?缺少 commit}"; shift 2 ;;
+		--source-commit)   SOURCE_COMMIT="${2-}"; shift 2 ;;
 		--jobs)            JOBS="${2:?缺少并行度}"; shift 2 ;;
 		--src-dir)         SRC_DIR="${2:?缺少路径}"; shift 2 ;;
 		--no-update)       DO_UPDATE=0; shift ;;
