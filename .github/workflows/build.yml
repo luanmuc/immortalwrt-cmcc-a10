@@ -81,9 +81,6 @@ jobs:
       CCACHE_MAXSIZE: 2G
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
       - name: Free disk
         uses: easimon/maximize-build-space@fc881a613ad2a34aca9c9624518214ebc21dfc0c
         with:
@@ -94,6 +91,9 @@ jobs:
           swap-size-mb: 4096
           temp-reserve-mb: 100
           root-reserve-mb: 20480
+
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Init build environment
         env:
