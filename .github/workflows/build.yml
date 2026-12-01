@@ -91,10 +91,9 @@ jobs:
           remove-dotnet: 'true'
           remove-haskell: 'true'
           remove-codeql: 'true'
-          remove-swapfile: 'true'
           swap-size-mb: 4096
           temp-reserve-mb: 100
-          root-reserve-mb: 1024
+          root-reserve-mb: 10240
 
       - name: Init build environment
         env:
