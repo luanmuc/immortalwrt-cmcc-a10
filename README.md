@@ -33,7 +33,7 @@ Tag 规则：
 
 ## 本地编译
 
-要求 Linux x86_64、非 root、至少 40GB 空闲磁盘。
+要求 Linux x86_64、非 root、至少 25GB 空闲磁盘（建议 40GB 以上）。
 
 ```sh
 ./scripts/build.sh --channel stable --release no

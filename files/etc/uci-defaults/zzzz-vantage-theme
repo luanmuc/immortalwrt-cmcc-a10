@@ -1,10 +1,17 @@
 #!/bin/sh
-# Vantage must win after any other theme-selecting uci-defaults script.
-# The package registers /luci-static/vantage; this makes it the default.
+# Make Vantage the default theme on a fresh install, without overriding a
+# theme the administrator picked later. Runs after the package's own
+# 30_luci-theme-vantage script.
 
-uci -q get luci.themes.Vantage >/dev/null || \
-	uci set luci.themes.Vantage='/luci-static/vantage'
-uci set luci.main.mediaurlbase='/luci-static/vantage'
+new=0
+if [ -z "$(uci -q get luci.themes.Vantage)" ]; then
+	new=1
+fi
+uci set luci.themes.Vantage='/luci-static/vantage'
+
+if [ "$new" = 1 ] || [ -z "$(uci -q get luci.main.mediaurlbase)" ]; then
+	uci set luci.main.mediaurlbase='/luci-static/vantage'
+fi
 uci commit luci
 
 exit 0
