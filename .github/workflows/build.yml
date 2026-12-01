@@ -93,7 +93,7 @@ jobs:
           remove-codeql: 'true'
           swap-size-mb: 4096
           temp-reserve-mb: 100
-          root-reserve-mb: 10240
+          root-reserve-mb: 20480
 
       - name: Init build environment
         env:
@@ -101,11 +101,23 @@ jobs:
           NEEDRESTART_MODE: a
           APT_LISTCHANGES_FRONTEND: none
         run: |
+          # GitHub runner 上直接跑官方脚本有两个坑：
+          #   1. apt full-upgrade 会拉 firefox 的 snap 过渡包，runner 里装不上；
+          #   2. asciidoc/xmlto/texinfo 会拖进几 GB texlive，根分区扛不住。
+          # 这里下载后做最小补丁：跳过 full-upgrade，去掉文档工具，并禁用推荐包。
+          curl -fsSL https://build-scripts.immortalwrt.org/init_build_environment.sh -o /tmp/init_build_environment.sh
+          sed -i \
+            -e '/apt full-upgrade -y/d' \
+            -e 's/ asciidoc / /' \
+            -e 's/ xmlto / /' \
+            -e 's/ texinfo / /' \
+            -e 's/apt install -y \$BPO_FLAG /apt install -y --no-install-recommends \$BPO_FLAG /g' \
+            /tmp/init_build_environment.sh
           sudo env \
             DEBIAN_FRONTEND=noninteractive \
             NEEDRESTART_MODE=a \
             APT_LISTCHANGES_FRONTEND=none \
-            timeout 2700 bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
+            timeout 2700 bash /tmp/init_build_environment.sh
           sudo apt-get -yqq install ccache zstd
           ccache --version | head -1
 
