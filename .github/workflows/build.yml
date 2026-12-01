@@ -1,0 +1,225 @@
+name: Build CMCC-A10
+
+run-name: "CMCC-A10 · ${{ inputs.channel }} · ${{ inputs.release == 'yes' && 'release' || 'artifact' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: '构建通道：both 同时编 stable/dev'
+        required: true
+        default: 'both'
+        type: choice
+        options:
+          - both
+          - stable
+          - dev
+      release:
+        description: '发布 Release：yes 发 Release，no 只传 Artifact'
+        required: true
+        default: 'yes'
+        type: choice
+        options:
+          - yes
+          - no
+      source_commit:
+        description: '可选：固定源码 commit（完整 40 位 SHA；channel=both 时留空）'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ inputs.channel }}-${{ inputs.source_commit || 'latest' }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+    steps:
+      - name: Build matrix
+        id: set
+        shell: bash
+        run: |
+          if [ "${{ inputs.channel }}" = "both" ] && [ -n "${{ inputs.source_commit }}" ]; then
+            echo "::error::channel=both 时 source_commit 必须留空，否则两个通道会拉同一个 commit"
+            exit 1
+          fi
+          case "${{ inputs.channel }}" in
+            both)
+              echo 'matrix={"include":[{"channel":"stable"},{"channel":"dev"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+            stable)
+              echo 'matrix={"include":[{"channel":"stable"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+            dev)
+              echo 'matrix={"include":[{"channel":"dev"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::unknown channel"
+              exit 1
+              ;;
+          esac
+
+  build:
+    name: ${{ matrix.channel }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: write
+    env:
+      TZ: Asia/Shanghai
+      CCACHE_MAXSIZE: 2G
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk
+        uses: easimon/maximize-build-space@fc881a613ad2a34aca9c9624518214ebc21dfc0c
+        with:
+          remove-android: 'true'
+          remove-dotnet: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+          remove-swapfile: 'true'
+          swap-size-mb: 4096
+          temp-reserve-mb: 100
+          root-reserve-mb: 1024
+
+      - name: Init build environment
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
+          sudo apt-get -yqq install ccache zstd
+          ccache --version | head -1
+
+      - name: Parallel jobs
+        id: jobs
+        run: |
+          MEM_MB=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
+          [ -n "$MEM_MB" ] || MEM_MB=10240
+          JOBS=$(( (MEM_MB - 2048) / 1200 ))
+          if [ "$JOBS" -gt 8 ]; then JOBS=8; fi
+          if [ "$JOBS" -lt 2 ]; then JOBS=2; fi
+          echo "JOBS=$JOBS" >> "$GITHUB_ENV"
+          echo "内存 ${MEM_MB}MB → -j${JOBS}"
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/build/openwrt-${{ matrix.channel }}/.ccache
+          key: ccache-${{ matrix.channel }}-${{ hashFiles('configs/**') }}
+          restore-keys: |
+            ccache-${{ matrix.channel }}-
+
+      - name: Restore dl
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/build/openwrt-${{ matrix.channel }}/dl
+          key: dl-${{ matrix.channel }}-${{ hashFiles('configs/**') }}
+          restore-keys: |
+            dl-${{ matrix.channel }}-
+
+      - name: Build
+        run: |
+          bash scripts/build.sh \
+            --channel "${{ matrix.channel }}" \
+            --release "${{ inputs.release }}" \
+            --source-commit "${{ inputs.source_commit }}" \
+            --jobs "$JOBS"
+
+      - name: ccache stats
+        if: always()
+        run: |
+          export CCACHE_DIR="$GITHUB_WORKSPACE/build/openwrt-${{ matrix.channel }}/.ccache"
+          ccache -s -v 2>/dev/null || true
+          RATE=$(ccache -s 2>/dev/null | awk '/^Hits:/{gsub(/%/,"",$NF); print $NF}' || true)
+          echo "ccache hit: ${RATE:-unknown}%"
+          if [ -n "$RATE" ] && [ "$RATE" -lt 5 ] 2>/dev/null; then
+            echo "::warning::ccache 命中率只有 ${RATE}%，检查 CONFIG_DEVEL / CONFIG_CCACHE 是否被 defconfig 吞了"
+          fi
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/build/openwrt-${{ matrix.channel }}/.ccache
+          key: ccache-${{ matrix.channel }}-${{ hashFiles('configs/**') }}-${{ github.run_id }}
+
+      - name: Save dl
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/build/openwrt-${{ matrix.channel }}/dl
+          key: dl-${{ matrix.channel }}-${{ hashFiles('configs/**') }}-${{ github.run_id }}
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ matrix.channel }}
+          path: build/*.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Upload firmware artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.channel }}-${{ github.run_id }}
+          path: build/dist/${{ matrix.channel }}
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish release
+        if: inputs.release == 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DIST="build/dist/${{ matrix.channel }}"
+          TAG=$(cat "$DIST/release-tag.txt")
+          TITLE=$(cat "$DIST/release-title.txt")
+          if [ "${{ matrix.channel }}" = "stable" ]; then
+            gh release create "$TAG" \
+              "$DIST"/*.itb "$DIST"/sha256sums "$DIST"/build-info.txt \
+              "$DIST"/config.buildinfo "$DIST"/*.manifest \
+              --title "$TITLE" --notes-file "$DIST/release-notes.md" --latest
+          else
+            gh release create "$TAG" \
+              "$DIST"/*.itb "$DIST"/sha256sums "$DIST"/build-info.txt \
+              "$DIST"/config.buildinfo "$DIST"/*.manifest \
+              --title "$TITLE" --notes-file "$DIST/release-notes.md" --prerelease
+          fi
+
+      - name: Prune old releases
+        if: inputs.release == 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ matrix.channel }}" = "stable" ]; then
+            KEEP=10
+            PATTERN='^v25\.12-a10\.'
+          else
+            KEEP=5
+            PATTERN='^v25\.12-dev\.'
+          fi
+          gh release list --limit 100 --json tagName,createdAt \
+            | jq -r --arg re "$PATTERN" '.[] | select(.tagName | test($re)) | .tagName' \
+            | tail -n +$((KEEP + 1)) \
+            | while read -r old; do
+                if [ -n "$old" ]; then
+                  echo "prune $old"
+                  gh release delete "$old" --yes --cleanup-tag
+                fi
+              done

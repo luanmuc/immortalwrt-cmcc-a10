@@ -1,0 +1,393 @@
+#!/usr/bin/env bash
+#
+# Local build entry point. The same script is used by GitHub Actions.
+#
+#   ./scripts/build.sh --channel stable --release no
+#   ./scripts/build.sh --channel dev --release no
+#
+# Design notes:
+#   - Official source only, shallow clone, no source fork.
+#   - stable = openwrt-25.12, dev = master, both track the branch tip.
+#   - No upstream.lock. The actual commit is written to build-info.txt and
+#     the release assets, so an old build can always be reproduced by SHA.
+#   - patches/ and files/ are reapplied on every fresh build.
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_URL="https://github.com/immortalwrt/immortalwrt.git"
+STABLE_BRANCH="openwrt-25.12"
+DEV_BRANCH="master"
+
+CHANNEL="stable"
+RELEASE="yes"
+SOURCE_COMMIT=""
+JOBS=""
+SRC_DIR=""
+DO_UPDATE=1
+CONFIG_ONLY=0
+CLEAN=0
+
+die() { echo "错误: $*" >&2; exit 1; }
+info() { echo -e "\033[1;32m==>\033[0m $*"; }
+warn() { echo -e "\033[1;33m警告:\033[0m $*" >&2; }
+
+usage() {
+	cat <<'EOF'
+用法: ./scripts/build.sh [选项]
+
+  --channel stable|dev   构建通道，默认 stable
+                         stable -> openwrt-25.12
+                         dev    -> master
+  --release yes|no       仅用于标记；实际发布由 workflow 决定，默认 yes
+  --source-commit <SHA>  固定源码 commit（完整 40 位），留空追分支最新
+  --jobs <n>             并行度，默认按内存自动计算
+  --src-dir <路径>       源码树位置，默认 build/openwrt-<channel>
+  --no-update            编当前源码树，不更新、不打补丁
+  --config-only          只生成 .config，不编译
+  --clean                编译前 make clean（保留工具链）
+  -h, --help             显示帮助
+EOF
+}
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--channel)         CHANNEL="${2:?缺少通道}"; shift 2 ;;
+		--release)         RELEASE="${2:?缺少 yes/no}"; shift 2 ;;
+		--source-commit)   SOURCE_COMMIT="${2:?缺少 commit}"; shift 2 ;;
+		--jobs)            JOBS="${2:?缺少并行度}"; shift 2 ;;
+		--src-dir)         SRC_DIR="${2:?缺少路径}"; shift 2 ;;
+		--no-update)       DO_UPDATE=0; shift ;;
+		--config-only)     CONFIG_ONLY=1; shift ;;
+		--clean)           CLEAN=1; shift ;;
+		-h|--help)         usage; exit 0 ;;
+		*)                 usage >&2; die "未知选项: $1" ;;
+	esac
+done
+
+case "$CHANNEL" in
+	stable) BRANCH="$STABLE_BRANCH" ;;
+	dev)    BRANCH="$DEV_BRANCH" ;;
+	*)      die "不支持的通道: $CHANNEL（可选 stable|dev）" ;;
+esac
+
+case "$RELEASE" in
+	yes|no) ;;
+	*) die "不支持的 release: $RELEASE（可选 yes|no）" ;;
+esac
+
+if [ -n "$SOURCE_COMMIT" ] && ! [[ "$SOURCE_COMMIT" =~ ^[0-9a-fA-F]{40}$ ]]; then
+	die "source-commit 必须是完整 40 位 SHA"
+fi
+
+# ---------------------------------------------------------------- 环境检查
+
+[ "$(uname -s)" = "Linux" ] || die "只支持 Linux"
+[ "$(id -u)" -ne 0 ] || die "不要用 root 运行"
+for c in git make gcc python3 curl tar; do
+	command -v "$c" >/dev/null || die "缺少 $c"
+done
+
+# 两棵源码树并排编译时，残留的 STAGING_DIR / PKG_CONFIG_PATH 会把另一棵树
+# 的 host 库链进来。这里一律清掉。
+unset STAGING_DIR STAGING_DIR_HOST STAGING_DIR_TOOLCHAIN PKG_CONFIG_PATH PKG_CONFIG_LIBDIR 2>/dev/null || true
+
+MEM_MB="$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"
+[ -n "$MEM_MB" ] || MEM_MB=10240
+SAFE_JOBS=$(( (MEM_MB - 2048) / 1200 ))
+if [ "$SAFE_JOBS" -lt 2 ]; then SAFE_JOBS=2; fi
+if [ "$SAFE_JOBS" -gt 8 ]; then SAFE_JOBS=8; fi
+
+if [ -z "$JOBS" ]; then
+	JOBS="$SAFE_JOBS"
+else
+	case "$JOBS" in
+		''|*[!0-9]*) die "--jobs 必须是正整数" ;;
+	esac
+	if [ "$JOBS" -lt 1 ]; then die "--jobs 必须大于 0"; fi
+	if [ "$JOBS" -gt "$SAFE_JOBS" ]; then
+		warn "指定的 -j$JOBS 超过内存建议值 $SAFE_JOBS（${MEM_MB}MB）"
+	fi
+fi
+
+if [ -z "$SRC_DIR" ]; then
+	SRC_DIR="$REPO_ROOT/build/openwrt-$CHANNEL"
+fi
+mkdir -p "$(dirname "$SRC_DIR")"
+
+CHECK_DIR="$SRC_DIR"
+[ -d "$CHECK_DIR" ] || CHECK_DIR="$(dirname "$SRC_DIR")"
+AVAIL_GB=$(( $(df -Pk "$CHECK_DIR" | awk 'NR==2{print $4}') / 1024 / 1024 ))
+if [ "$AVAIL_GB" -lt 25 ]; then
+	die "$CHECK_DIR 只剩 ${AVAIL_GB}GB，至少需要 40GB"
+elif [ "$AVAIL_GB" -lt 40 ]; then
+	warn "$CHECK_DIR 只剩 ${AVAIL_GB}GB，建议 40GB 以上"
+fi
+
+info "通道 $CHANNEL ／ 分支 $BRANCH ／ release $RELEASE ／ -j$JOBS"
+info "源码 $SRC_DIR"
+
+# ---------------------------------------------------------------- 源码
+
+if [ ! -d "$SRC_DIR/.git" ]; then
+	info "浅克隆官方源码"
+	mkdir -p "$SRC_DIR"
+	git -C "$SRC_DIR" init -q
+	git -C "$SRC_DIR" remote add origin "$REPO_URL"
+	if [ -n "$SOURCE_COMMIT" ]; then
+		git -C "$SRC_DIR" fetch --depth 1 origin "$SOURCE_COMMIT"
+	else
+		git -C "$SRC_DIR" fetch --depth 1 origin "$BRANCH"
+	fi
+	git -C "$SRC_DIR" checkout -q --detach FETCH_HEAD
+else
+	git -C "$SRC_DIR" remote get-url origin >/dev/null 2>&1 || \
+		git -C "$SRC_DIR" remote add origin "$REPO_URL"
+
+	if [ "$DO_UPDATE" = "1" ]; then
+		info "更新源码到远端最新"
+		if [ -n "$SOURCE_COMMIT" ]; then
+			git -C "$SRC_DIR" fetch --depth 1 origin "$SOURCE_COMMIT"
+		else
+			git -C "$SRC_DIR" fetch --depth 1 origin "$BRANCH"
+		fi
+		git -C "$SRC_DIR" reset --hard FETCH_HEAD
+		# 保留 build_dir/staging_dir/dl/.ccache 做增量；其余未跟踪文件清掉，
+		# 避免上一次的 patches 或 files 覆盖残留。
+		git -C "$SRC_DIR" clean -fdx \
+			-e build_dir -e staging_dir -e dl -e .ccache
+	else
+		info "保持当前源码树（--no-update）"
+	fi
+fi
+
+cd "$SRC_DIR"
+git --no-pager log -1 --date=short --format='    HEAD: %h %cd %s'
+
+# ---------------------------------------------------------------- 补丁
+
+if [ "$DO_UPDATE" = "1" ]; then
+	for patch_dir in "$REPO_ROOT/patches/common" "$REPO_ROOT/patches/$CHANNEL"; do
+		[ -d "$patch_dir" ] || continue
+		for patch in "$patch_dir"/*.patch; do
+			[ -e "$patch" ] || continue
+			info "打补丁 $(basename "$patch")"
+			git -C "$SRC_DIR" apply --check "$patch" || \
+				die "补丁无法应用: $patch"
+			git -C "$SRC_DIR" apply "$patch"
+		done
+	done
+fi
+
+# ---------------------------------------------------------------- 覆盖文件
+
+bash "$REPO_ROOT/scripts/customize.sh" "$SRC_DIR" "$CHANNEL" "$BRANCH" "$SOURCE_COMMIT"
+
+# ---------------------------------------------------------------- feeds
+
+cd "$SRC_DIR"
+[ -f feeds.conf ] || cp feeds.conf.default feeds.conf
+VANTAGE_LINE="$(grep -v '^[[:space:]]*#' "$REPO_ROOT/configs/vantage.feed" | grep -v '^[[:space:]]*$' | head -n1)"
+[ -n "$VANTAGE_LINE" ] || die "configs/vantage.feed 为空"
+grep -q '^src-git vantage ' feeds.conf || echo "$VANTAGE_LINE" >> feeds.conf
+
+if [ "$DO_UPDATE" = "1" ]; then
+	info "更新 feeds"
+	./scripts/feeds update -a
+fi
+info "安装 feeds"
+./scripts/feeds install -a
+
+# ---------------------------------------------------------------- 配置
+
+info "生成 .config"
+cat "$REPO_ROOT/configs/common.config" \
+	"$REPO_ROOT/configs/device/cmcc-a10-ubootmod.config" \
+	"$REPO_ROOT/configs/$CHANNEL.config" > .config
+
+make defconfig
+
+# CCACHE 的 Kconfig 符号在 DEVEL 未开时不可见；defconfig 会把它们当无效行删掉。
+# 所以在 defconfig 之后补，并在下一步确认。
+grep -q '^CONFIG_DEVEL=y' .config || echo 'CONFIG_DEVEL=y' >> .config
+grep -q '^CONFIG_CCACHE=y' .config || echo 'CONFIG_CCACHE=y' >> .config
+
+grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_cmcc_a10-ubootmod=y' .config || \
+	die "defconfig 后设备符号丢失: cmcc_a10-ubootmod"
+if grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_cmcc_a10-stock=y' .config; then
+	die "defconfig 后仍选中了 cmcc_a10-stock，本仓库只允许 ubootmod"
+fi
+
+for pkg in luci-theme-vantage luci-app-vantage; do
+	grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || \
+		die "Vantage 包 ${pkg} 未选中，检查 configs/vantage.feed 是否被 feeds 识别"
+done
+for pkg in luci-i18n-vantage-zh-cn luci-i18n-vantage-theme-zh-cn; do
+	grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || \
+		warn "中文翻译包 ${pkg} 未选中，界面可能仍是英文"
+done
+
+grep -E '^CONFIG_PACKAGE_(luci-theme-vantage|luci-app-vantage)=' .config
+
+if [ "$CONFIG_ONLY" = "1" ]; then
+	info "只生成配置，不编译: $SRC_DIR/.config"
+	exit 0
+fi
+
+if [ "$CLEAN" = "1" ]; then
+	info "make clean"
+	make clean
+fi
+
+# ---------------------------------------------------------------- 编译
+
+info "下载软件包源码"
+make download -j16
+find dl -size -1024c -delete 2>/dev/null || true
+
+export CCACHE_DIR="$SRC_DIR/.ccache"
+export CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-2G}"
+mkdir -p "$CCACHE_DIR"
+ccache -z >/dev/null 2>&1 || true
+
+mkdir -p "$REPO_ROOT/build"
+LOG="$REPO_ROOT/build/${CHANNEL}-$(date +%Y%m%d-%H%M%S).log"
+info "开始编译，-j$JOBS，日志 $LOG"
+if ! make -j"$JOBS" 2>&1 | tee "$LOG"; then
+	warn "并行编译失败，单线程重试以定位问题"
+	make -j1 V=s 2>&1 | tee -a "$LOG"
+fi
+
+bash "$REPO_ROOT/scripts/verify.sh" "$SRC_DIR"
+
+# ---------------------------------------------------------------- 产物
+
+OUT="$SRC_DIR/bin/targets/mediatek/filogic"
+DIST="$REPO_ROOT/build/dist/$CHANNEL"
+rm -rf "$DIST"
+mkdir -p "$DIST/bootloader"
+
+SYS="$(find "$OUT" -maxdepth 1 -type f -name '*cmcc_a10-ubootmod-squashfs-sysupgrade.itb' | head -n1)"
+REC="$(find "$OUT" -maxdepth 1 -type f -name '*cmcc_a10-ubootmod-initramfs-recovery.itb' | head -n1)"
+MAN="$(find "$OUT" -maxdepth 1 -type f -name '*.manifest' | head -n1)"
+[ -n "$SYS" ] || die "找不到 sysupgrade.itb"
+[ -n "$REC" ] || die "找不到 recovery.itb"
+[ -n "$MAN" ] || die "找不到 manifest"
+
+cp "$SYS" "$DIST/"
+cp "$REC" "$DIST/"
+cp "$MAN" "$DIST/"
+if [ -f "$OUT/config.buildinfo" ]; then
+	cp "$OUT/config.buildinfo" "$DIST/config.buildinfo"
+else
+	cp "$SRC_DIR/.config" "$DIST/config.buildinfo"
+fi
+
+# Bootloader files are deliberately not release assets. Keep them in the
+# Actions artifact for serial recovery only.
+find "$OUT" -maxdepth 1 -type f -name '*cmcc_a10-ubootmod-preloader.bin' -exec cp {} "$DIST/bootloader/" \;
+find "$OUT" -maxdepth 1 -type f -name '*cmcc_a10-ubootmod-bl31-uboot.fip' -exec cp {} "$DIST/bootloader/" \;
+
+BUILD_REPO_COMMIT="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
+SOURCE_SHA="$(git -C "$SRC_DIR" rev-parse HEAD)"
+SOURCE_DATE="$(git -C "$SRC_DIR" show -s --format=%cd --date=iso-strict HEAD)"
+KERNEL="$(awk '/^kernel - /{print $3; exit}' "$MAN" | sed 's/~.*//')"
+VANTAGE_REF="$(sed -n 's/.*\.git;\(.*\)$/\1/p' "$REPO_ROOT/configs/vantage.feed" | head -n1)"
+[ -n "$VANTAGE_REF" ] || VANTAGE_REF="main"
+VANTAGE_SHA="$(git -C "$SRC_DIR/feeds/vantage" rev-parse HEAD 2>/dev/null || echo unknown)"
+if [ -n "${GITHUB_REPOSITORY:-}" ] && [ -n "${GITHUB_RUN_ID:-}" ]; then
+	WORKFLOW_RUN="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+else
+	WORKFLOW_RUN="local"
+fi
+BUILD_TIME="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')"
+
+{
+	echo "CMCC-A10 ImmortalWrt build"
+	echo "=========================="
+	echo "Build repository : https://github.com/luanmuc/immortalwrt-cmcc-a10"
+	echo "Build commit     : ${BUILD_REPO_COMMIT}"
+	echo "Channel          : ${CHANNEL}"
+	echo "Source repository: ${REPO_URL}"
+	echo "Source branch    : ${BRANCH}"
+	echo "Source commit    : ${SOURCE_SHA}"
+	echo "Source date      : ${SOURCE_DATE}"
+	echo "Kernel           : ${KERNEL}"
+	echo "Vantage feed     : https://github.com/luanmuc/luci-theme-vantage.git;${VANTAGE_REF}"
+	echo "Vantage commit   : ${VANTAGE_SHA}"
+	echo "Build time       : ${BUILD_TIME}"
+	echo "Workflow run     : ${WORKFLOW_RUN}"
+	echo "Config files     : configs/common.config configs/device/cmcc-a10-ubootmod.config configs/${CHANNEL}.config"
+	echo
+	echo "Feeds:"
+	for d in "$SRC_DIR"/feeds/*; do
+		[ -d "$d/.git" ] || continue
+		printf '  %-12s %s\n' "$(basename "$d")" "$(git -C "$d" rev-parse HEAD)"
+	done
+} > "$DIST/build-info.txt"
+
+STAMP="$(date +%Y%m%d)"
+RUN_NO="${GITHUB_RUN_NUMBER:-1}"
+if [ "$CHANNEL" = "stable" ]; then
+	TAG="v25.12-a10.${STAMP}-${RUN_NO}"
+	TITLE="CMCC-A10 · ImmortalWrt 25.12 · $(date +%Y-%m-%d)"
+else
+	TAG="v25.12-dev.${STAMP}-${RUN_NO}"
+	TITLE="CMCC-A10 · ImmortalWrt dev · $(date +%Y-%m-%d)"
+fi
+printf '%s\n' "$TAG" > "$DIST/release-tag.txt"
+printf '%s\n' "$TITLE" > "$DIST/release-title.txt"
+
+cat > "$DIST/release-notes.md" <<EOF
+CMCC-A10 的 ImmortalWrt ${CHANNEL} 构建，OpenWrt U-Boot 布局。
+
+### 固件信息
+
+| 项目 | 值 |
+|---|---|
+| 设备 | CMCC-A10（MT7981B + SPI-NAND） |
+| 布局 | OpenWrt U-Boot layout（\`cmcc_a10-ubootmod\`） |
+| 通道 | \`${CHANNEL}\` |
+| 源码 | \`${REPO_URL}\` · \`${BRANCH}\` |
+| 源码提交 | \`${SOURCE_SHA}\` |
+| 内核 | ${KERNEL} |
+| 构建时间 | ${BUILD_TIME} |
+| Vantage | \`luanmuc/luci-theme-vantage\` · \`${VANTAGE_REF}\` |
+| 构建仓库 | \`luanmuc/immortalwrt-cmcc-a10\` @ \`${BUILD_REPO_COMMIT}\` |
+
+### 刷机
+
+> **当前已经是 U-Boot 布局：**正常升级只刷 \`sysupgrade.itb\`，保留配置。
+> **不要刷** \`preloader.bin\` / \`bl31-uboot.fip\`；这两个只在串口救砖时用。
+
+- 系统能进：LuCI → 系统 → 备份/升级 → 刷 \`*-squashfs-sysupgrade.itb\`。
+- 刷坏了 / 起不来：上电 1~2 秒后按住 reset，进 U-Boot 恢复页刷 \`*-initramfs-recovery.itb\`。
+- 回退：刷上一个 Release 的 \`sysupgrade.itb\`。
+
+### 内置软件包
+
+- LuCI、firewall4、dnsmasq、odhcpd、ppp / pppoe
+- MT7981 无线驱动与 firmware、wpad
+- Vantage 主题与仪表盘（默认主题）
+- uboot-envtools、mtd、fstools、ethtool
+- 完整清单见附件 \`*.manifest\`
+
+### 校验
+
+- 刷机前用 \`sha256sums\` 核对 \`sysupgrade.itb\`。
+- \`build-info.txt\` 记录源码 commit、feeds commit、Vantage commit 和 workflow run 链接；要重编同一版，按里面的 commit 拉源码。
+
+### 已知限制
+
+- NAND 容量尚未由颗粒丝印最终确认（128M / 256M）；刷入后用 \`ubinfo -a\`、\`df -h\`、\`cat /proc/mtd\` 确认实际空间。
+- 仅支持 \`cmcc_a10-ubootmod\`，不要刷入 \`cmcc_a10-stock\` 布局。
+- 默认地址 \`192.168.1.1\`，首次登录无密码，进入 LuCI 后立即设置。
+EOF
+
+(
+	cd "$DIST"
+	sha256sum *.itb *.manifest config.buildinfo build-info.txt > sha256sums
+)
+
+info "构建完成: $DIST"
+ls -lh "$DIST"

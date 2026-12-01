@@ -1,0 +1,10 @@
+#!/bin/sh
+# Vantage must win after any other theme-selecting uci-defaults script.
+# The package registers /luci-static/vantage; this makes it the default.
+
+uci -q get luci.themes.Vantage >/dev/null || \
+	uci set luci.themes.Vantage='/luci-static/vantage'
+uci set luci.main.mediaurlbase='/luci-static/vantage'
+uci commit luci
+
+exit 0

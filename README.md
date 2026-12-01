@@ -1,0 +1,97 @@
+# CMCC-A10 ImmortalWrt 构建仓库
+
+给 CMCC-A10（MT7981B + SPI-NAND）用的 ImmortalWrt 25.12 构建仓库，只维护 **OpenWrt U-Boot 布局**（`cmcc_a10-ubootmod`）。
+
+- 不建源码仓库：编译时浅克隆官方 `immortalwrt/immortalwrt`。
+- 不锁官方源码：stable 追 `openwrt-25.12` 最新，dev 追 `master` 最新；每次构建的实际 commit 写进 `build-info.txt`。
+- 每次手动编译发独立 Release；旧 Release 就是回退包。
+- 默认主题：Vantage，来自我们自己的 fork `luanmuc/luci-theme-vantage`，feed 固定在 `v1.2.2`。
+
+## 发布通道
+
+| 通道 | 源码分支 | Release |
+|---|---|---|
+| stable | `openwrt-25.12` | 正式 Release，设 Latest |
+| dev | `master` | 标 Pre-release |
+
+Tag 规则：
+
+- stable：`v25.12-a10.YYYYMMDD-N`
+- dev：`v25.12-dev.YYYYMMDD-N`
+
+## GitHub Actions
+
+`Actions → Build CMCC-A10 → Run workflow`
+
+输入：
+
+- `channel`：`both` / `stable` / `dev`，默认 `both`
+- `release`：`yes` / `no`，默认 `yes`
+- `source_commit`：可选，完整 40 位 SHA；留空追分支最新。`channel=both` 时必须留空
+
+`release=yes` 时 stable 发 Latest、dev 发 Pre-release；`release=no` 只上传 Actions Artifact。发布后自动保留最近 10 个 stable、5 个 dev，更旧的 Release 连同 tag 一起删掉。
+
+## 本地编译
+
+要求 Linux x86_64、非 root、至少 40GB 空闲磁盘。
+
+```sh
+./scripts/build.sh --channel stable --release no
+./scripts/build.sh --channel dev --release no
+```
+
+常用参数：
+
+```text
+--channel stable|dev
+--release yes|no
+--source-commit <40位SHA>
+--jobs <n>
+--src-dir <源码目录>
+--no-update          编当前源码树，不更新、不打补丁
+--config-only        只生成 .config
+--clean              编译前 make clean
+```
+
+产物在 `build/dist/<channel>/`。`verify.sh` 会在编译后检查设备 profile、镜像文件名、manifest 关键包和 stock 镜像混入。
+
+## 刷机
+
+当前设备已经是 U-Boot 布局：
+
+- 正常升级：LuCI → 系统 → 备份/升级 → 刷 `*-squashfs-sysupgrade.itb`。
+- 刷坏/起不来：上电 1~2 秒后按住 reset，进 U-Boot 恢复页刷 `*-initramfs-recovery.itb`。
+- 回退：刷上一个 Release 的 `sysupgrade.itb`。
+
+**不要刷** `preloader.bin` / `bl31-uboot.fip`。这两个只留在 Actions Artifact 的 `bootloader/` 里，串口救砖时才用；Release 主附件不放，避免误刷。
+
+## Vantage 主题
+
+- Fork：`https://github.com/luanmuc/luci-theme-vantage`
+- 固定版本：`v1.2.2`，定义在 `configs/vantage.feed`
+- 包：`luci-theme-vantage`、`luci-app-vantage`，中文翻译包一并编入
+- 默认主题：`files/etc/uci-defaults/zzzz-vantage-theme` 在首次启动时把 `luci.main.mediaurlbase` 设为 `/luci-static/vantage`
+
+要升级主题：在我们的 fork 里打新 tag，然后改 `configs/vantage.feed` 的 `;v1.2.2`，重新编译。
+
+## Release 资产
+
+- `*-squashfs-sysupgrade.itb`
+- `*-initramfs-recovery.itb`
+- `sha256sums`
+- `build-info.txt`
+- `config.buildinfo`
+- `*.manifest`
+
+`build-info.txt` 记录：构建仓库 commit、源码 repo/branch/commit、各 feed commit、Vantage commit、内核版本、编译时间、workflow run 链接。
+
+## 注意
+
+- NAND 容量尚未由颗粒丝印最终确认（128M / 256M）。第一版只出最小系统；刷入后用 `ubinfo -a`、`df -h`、`cat /proc/mtd` 确认实际空间。
+- 只支持 `cmcc_a10-ubootmod`，不要刷入 `cmcc_a10-stock` 布局。
+- 默认地址 `192.168.1.1`，首次登录无密码，进入 LuCI 后立即设置。
+- 本项目是个人构建，不是 ImmortalWrt 官方发行版。
+
+## License
+
+MIT。ImmortalWrt、LuCI、Vantage 的版权与许可证归各自项目所有。

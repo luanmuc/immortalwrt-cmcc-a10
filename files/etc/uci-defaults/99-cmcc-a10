@@ -1,0 +1,9 @@
+#!/bin/sh
+# Basic identity for the A10 build. Keep it small; theme selection is separate.
+
+uci set system.@system[0].hostname='CMCC-A10'
+uci set system.@system[0].timezone='CST-8'
+uci set system.@system[0].zonename='Asia/Shanghai'
+uci commit system
+
+exit 0

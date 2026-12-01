@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+#
+# Artifact-level checks. This is the safety net that replaces a pinned
+# upstream baseline: if OpenWrt's master/openwrt-25.12 changes the A10
+# profile, drops the ubootmod image, or the wrong layout gets built, fail
+# before anything is packaged or released.
+
+set -euo pipefail
+
+SRC_DIR="${1:?source directory}"
+OUT="$SRC_DIR/bin/targets/mediatek/filogic"
+
+fail() { echo "verify: $*" >&2; exit 1; }
+info() { echo -e "\033[1;32m==>\033[0m $*"; }
+
+[ -d "$OUT" ] || fail "output directory not found: $OUT"
+[ -f "$OUT/profiles.json" ] || fail "profiles.json not found in $OUT"
+
+info "check profiles.json"
+python3 - "$OUT/profiles.json" <<'PY'
+import json
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as fh:
+    data = json.load(fh)
+
+profiles = data.get("profiles") or {}
+prof = profiles.get("cmcc_a10-ubootmod")
+if not prof:
+    sys.exit("verify: profiles.json has no cmcc_a10-ubootmod profile")
+
+if "cmcc,a10-ubootmod" not in (prof.get("supported_devices") or []):
+    sys.exit("verify: supported_devices does not contain cmcc,a10-ubootmod")
+
+prefix = prof.get("image_prefix") or ""
+if "cmcc_a10-ubootmod" not in prefix:
+    sys.exit("verify: image_prefix is %r" % prefix)
+
+device_packages = prof.get("device_packages") or []
+for pkg in ("kmod-mt7981-firmware", "mt7981-wo-firmware"):
+    if pkg not in device_packages:
+        sys.exit("verify: device_packages is missing %s" % pkg)
+
+names = [img.get("name", "") for img in (prof.get("images") or [])]
+for needle in (
+    "cmcc_a10-ubootmod-squashfs-sysupgrade.itb",
+    "cmcc_a10-ubootmod-initramfs-recovery.itb",
+):
+    if not any(needle in name for name in names):
+        sys.exit("verify: profile images do not contain %s" % needle)
+
+print("  profile: cmcc_a10-ubootmod")
+print("  supported: cmcc,a10-ubootmod")
+print("  images: %s" % ", ".join(names))
+PY
+
+info "check image files"
+SYS_COUNT="$(find "$OUT" -maxdepth 1 -type f -name '*cmcc_a10-ubootmod-squashfs-sysupgrade.itb' | wc -l)"
+REC_COUNT="$(find "$OUT" -maxdepth 1 -type f -name '*cmcc_a10-ubootmod-initramfs-recovery.itb' | wc -l)"
+[ "$SYS_COUNT" -eq 1 ] || fail "expected exactly one ubootmod sysupgrade.itb, found $SYS_COUNT"
+[ "$REC_COUNT" -eq 1 ] || fail "expected exactly one ubootmod recovery.itb, found $REC_COUNT"
+
+if find "$OUT" -maxdepth 1 -type f -name '*cmcc_a10-stock*' | grep -q .; then
+	fail "stock-layout image found in the output; this repository must only build cmcc_a10-ubootmod"
+fi
+
+info "check manifest packages"
+MANIFEST="$(find "$OUT" -maxdepth 1 -type f -name '*.manifest' | head -n1)"
+[ -n "$MANIFEST" ] || fail "no *.manifest in $OUT"
+
+for pkg in luci firewall4 uboot-envtools mtd fstools; do
+	grep -q "^${pkg} " "$MANIFEST" || fail "manifest is missing ${pkg}"
+done
+for prefix in dnsmasq odhcpd ppp wpad; do
+	grep -q "^${prefix}" "$MANIFEST" || fail "manifest is missing a ${prefix} package"
+done
+
+info "check config.buildinfo"
+if [ -f "$OUT/config.buildinfo" ]; then
+	grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_cmcc_a10-ubootmod=y' "$OUT/config.buildinfo" \
+		|| fail "config.buildinfo does not select cmcc_a10-ubootmod"
+	if grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_cmcc_a10-stock=y' "$OUT/config.buildinfo"; then
+		fail "config.buildinfo still selects cmcc_a10-stock"
+	fi
+else
+	echo "  config.buildinfo not present; skipping config check"
+fi
+
+info "OK: cmcc_a10-ubootmod artifacts look correct"

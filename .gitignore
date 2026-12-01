@@ -1,0 +1,22 @@
+# Build output
+build/
+
+# OpenWrt source trees
+openwrt/
+src/
+
+# Downloaded package sources and compiler cache
+dl/
+.ccache/
+
+# Firmware output
+bin/
+*.itb
+*.bin
+*.manifest
+*.buildinfo
+*.log
+
+# Local secrets and editor files
+.secrets/
+.DS_Store
