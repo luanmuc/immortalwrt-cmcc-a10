@@ -98,8 +98,14 @@ jobs:
       - name: Init build environment
         env:
           DEBIAN_FRONTEND: noninteractive
+          NEEDRESTART_MODE: a
+          APT_LISTCHANGES_FRONTEND: none
         run: |
-          sudo bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
+          sudo env \
+            DEBIAN_FRONTEND=noninteractive \
+            NEEDRESTART_MODE=a \
+            APT_LISTCHANGES_FRONTEND=none \
+            timeout 2700 bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
           sudo apt-get -yqq install ccache zstd
           ccache --version | head -1
 
