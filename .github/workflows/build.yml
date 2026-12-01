@@ -78,7 +78,7 @@ jobs:
       contents: write
     env:
       TZ: Asia/Shanghai
-      CCACHE_MAXSIZE: 2G
+      CCACHE_MAXSIZE: 4G
 
     steps:
       - name: Free disk
@@ -172,20 +172,6 @@ jobs:
             echo "::warning::ccache 命中率只有 ${RATE}%，检查 CONFIG_DEVEL / CONFIG_CCACHE 是否被 defconfig 吞了"
           fi
 
-      - name: Save ccache
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ github.workspace }}/build/openwrt-${{ matrix.channel }}/.ccache
-          key: ccache-${{ matrix.channel }}-${{ hashFiles('configs/**') }}-${{ github.run_id }}
-
-      - name: Save dl
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ github.workspace }}/build/openwrt-${{ matrix.channel }}/dl
-          key: dl-${{ matrix.channel }}-${{ hashFiles('configs/**') }}-${{ github.run_id }}
-
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
@@ -203,6 +189,28 @@ jobs:
           path: build/dist/${{ matrix.channel }}
           retention-days: 30
           if-no-files-found: error
+
+      - name: Free build dirs before cache save
+        if: always()
+        run: |
+          SRC="build/openwrt-${{ matrix.channel }}"
+          du -sh "$SRC/.ccache" "$SRC/dl" 2>/dev/null || true
+          rm -rf "$SRC/build_dir" "$SRC/staging_dir" "$SRC/tmp"
+          df -h . | tail -1
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/build/openwrt-${{ matrix.channel }}/.ccache
+          key: ccache-${{ matrix.channel }}-${{ hashFiles('configs/**') }}-${{ github.run_id }}
+
+      - name: Save dl
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/build/openwrt-${{ matrix.channel }}/dl
+          key: dl-${{ matrix.channel }}-${{ hashFiles('configs/**') }}-${{ github.run_id }}
 
       - name: Publish release
         if: inputs.release == 'yes'
