@@ -252,10 +252,19 @@ ccache -z >/dev/null 2>&1 || true
 
 mkdir -p "$REPO_ROOT/build"
 LOG="$REPO_ROOT/build/${CHANNEL}-$(date +%Y%m%d-%H%M%S).log"
-info "开始编译，-j$JOBS，日志 $LOG"
-if ! make -j"$JOBS" 2>&1 | tee "$LOG"; then
-	warn "并行编译失败，单线程重试以定位问题"
-	make -j1 V=s 2>&1 | tee -a "$LOG"
+info "开始编译，-j$JOBS，详细日志 $LOG"
+if make -j"$JOBS" V=s >"$LOG" 2>&1; then
+	info "编译完成，日志尾部"
+	tail -25 "$LOG" || true
+else
+	warn "并行编译失败，先看错误摘要，再单线程重试"
+	grep -nE '(^|[^A-Za-z])(Error [0-9]|error:|fatal error|undefined reference|\*\*\* \[)' "$LOG" | head -40 || true
+	tail -200 "$LOG" || true
+	if make -j1 V=sc >>"$LOG" 2>&1; then
+		warn "单线程重试通过，判定为并行竞争"
+	else
+		die "编译失败，完整日志: $LOG"
+	fi
 fi
 
 bash "$REPO_ROOT/scripts/verify.sh" "$SRC_DIR"

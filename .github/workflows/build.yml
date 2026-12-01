@@ -154,6 +154,7 @@ jobs:
             dl-${{ matrix.channel }}-
 
       - name: Build
+        timeout-minutes: 240
         run: |
           bash scripts/build.sh \
             --channel "${{ matrix.channel }}" \
@@ -166,9 +167,10 @@ jobs:
         run: |
           export CCACHE_DIR="$GITHUB_WORKSPACE/build/openwrt-${{ matrix.channel }}/.ccache"
           ccache -s -v 2>/dev/null || true
-          RATE=$(ccache -s 2>/dev/null | awk '/^Hits:/{gsub(/%/,"",$NF); print $NF}' || true)
+          RATE=$(ccache -s 2>/dev/null | awk '
+            /^[[:space:]]*Hits:/ {n=$NF; gsub(/[()%]/,"",n); print n; exit}' || true)
           echo "ccache hit: ${RATE:-unknown}%"
-          if [ -n "$RATE" ] && [ "$RATE" -lt 5 ] 2>/dev/null; then
+          if [ -n "$RATE" ] && awk -v r="$RATE" 'BEGIN{exit !(r+0 < 5)}'; then
             echo "::warning::ccache 命中率只有 ${RATE}%，检查 CONFIG_DEVEL / CONFIG_CCACHE 是否被 defconfig 吞了"
           fi
 
@@ -195,7 +197,8 @@ jobs:
         run: |
           SRC="build/openwrt-${{ matrix.channel }}"
           du -sh "$SRC/.ccache" "$SRC/dl" 2>/dev/null || true
-          rm -rf "$SRC/build_dir" "$SRC/staging_dir" "$SRC/tmp"
+          # staging_dir 保留：ubinize 等打包工具在这里，删了可能影响后续产物处理
+          rm -rf "$SRC/build_dir" "$SRC/tmp"
           df -h . | tail -1
 
       - name: Save ccache
