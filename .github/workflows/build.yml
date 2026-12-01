@@ -20,8 +20,8 @@ on:
         default: 'yes'
         type: choice
         options:
-          - yes
-          - no
+          - 'yes'
+          - 'no'
       source_commit:
         description: '可选：固定源码 commit（完整 40 位 SHA；channel=both 时留空）'
         required: false
