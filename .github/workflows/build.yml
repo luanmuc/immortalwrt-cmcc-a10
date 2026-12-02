@@ -82,15 +82,22 @@ jobs:
 
     steps:
       - name: Free disk
-        uses: easimon/maximize-build-space@fc881a613ad2a34aca9c9624518214ebc21dfc0c
+        # 不再用 maximize-build-space 的 LVM：这台 runner 的 /mnt 和根分区
+        # 是同一块盘，LVM 的 pv.img + tmp-pv.img 会把根分区直接吃到 100MB，
+        # 导致 init 阶段 apt 解包 nodejs 时 "No space left on device"。
+        # 这里只删预装大件，保留根分区原有的 ~85GB 可用空间。
+        uses: jlumbroso/free-disk-space@main
         with:
-          remove-android: 'true'
-          remove-dotnet: 'true'
-          remove-haskell: 'true'
-          remove-codeql: 'true'
-          swap-size-mb: 4096
-          temp-reserve-mb: 100
-          root-reserve-mb: 20480
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          codeql: true
+          docker: false
+          large-packages: false
+
+      - name: Disk usage after cleanup
+        run: df -h /
 
       - name: Checkout
         uses: actions/checkout@v4
@@ -111,6 +118,7 @@ jobs:
             -e 's/ asciidoc / /' \
             -e 's/ xmlto / /' \
             -e 's/ texinfo / /' \
+            -e 's/golang-1\.27-go/golang-1.27-src golang-1.27-go/' \
             -e 's/apt install -y \$BPO_FLAG /apt install -y --no-install-recommends \$BPO_FLAG /g' \
             /tmp/init_build_environment.sh
           sudo env \
@@ -118,6 +126,9 @@ jobs:
             NEEDRESTART_MODE=a \
             APT_LISTCHANGES_FRONTEND=none \
             timeout 2700 bash /tmp/init_build_environment.sh
+          # upstream 脚本最近会把 uglifyjs / golang 的依赖留成 broken 状态，
+          # 后面单独装 ccache 时 apt 会整体报错退出。这里先收尾。
+          sudo apt-get -yqq --fix-broken install || true
           sudo apt-get -yqq install ccache zstd
           if ! command -v upx >/dev/null 2>&1; then
             sudo apt-get -yqq install upx-ucl
