@@ -19,6 +19,13 @@ REPO_URL="https://github.com/immortalwrt/immortalwrt.git"
 STABLE_BRANCH="openwrt-25.12"
 DEV_BRANCH="master"
 
+# LLVM-BPF 只负责把 bridger 的 eBPF 对象编出来，版本固定 21.1.6。
+# 从源码编一次要 60 分钟以上，直接用 ImmortalWrt 官方同版本预编译包。
+LLVM_BPF_VERSION="21.1.6"
+LLVM_BPF_ARCHIVE="llvm-bpf-${LLVM_BPF_VERSION}.Linux-x86_64.tar.zst"
+LLVM_BPF_URL="https://downloads.immortalwrt.org/releases/25.12-SNAPSHOT/targets/mediatek/filogic/${LLVM_BPF_ARCHIVE}"
+LLVM_BPF_SHA256="45c69e1860465213ea54ff4b51b75c1e6f3fde923468237cdff9bab5c9eba770"
+
 CHANNEL="stable"
 RELEASE="yes"
 SOURCE_COMMIT=""
@@ -48,6 +55,63 @@ usage() {
   --clean                编译前 make clean（保留工具链）
   -h, --help             显示帮助
 EOF
+}
+
+ensure_llvm_bpf_prebuilt() {
+	local version archive cache_dir tmp
+
+	version="$(sed -n 's/^PKG_VERSION:=//p' "$SRC_DIR/tools/llvm-bpf/Makefile" 2>/dev/null | head -n1)"
+	if [ "$version" != "$LLVM_BPF_VERSION" ]; then
+		warn "源码 LLVM-BPF 版本 ${version:-unknown} 与预编译 ${LLVM_BPF_VERSION} 不一致，回退源码编译"
+		return 0
+	fi
+
+	if [ -x "$SRC_DIR/llvm-bpf/bin/clang" ] && [ -f "$SRC_DIR/llvm-bpf/.llvm-version" ]; then
+		info "复用已有预编译 LLVM-BPF $version"
+		return 0
+	fi
+
+	if ! command -v zstd >/dev/null 2>&1; then
+		warn "缺少 zstd，无法解压预编译 LLVM-BPF，回退源码编译"
+		return 0
+	fi
+
+	cache_dir="$REPO_ROOT/build/cache"
+	archive="$cache_dir/$LLVM_BPF_ARCHIVE"
+	mkdir -p "$cache_dir"
+
+	if [ ! -f "$archive" ]; then
+		tmp="$archive.tmp.$$"
+		info "下载预编译 LLVM-BPF $version"
+		if ! curl -fL --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 600 -o "$tmp" "$LLVM_BPF_URL"; then
+			rm -f "$tmp"
+			warn "预编译 LLVM-BPF 下载失败，回退源码编译"
+			return 0
+		fi
+		if ! echo "$LLVM_BPF_SHA256  $tmp" | sha256sum -c - >/dev/null 2>&1; then
+			rm -f "$tmp"
+			warn "预编译 LLVM-BPF SHA256 校验失败，回退源码编译"
+			return 0
+		fi
+		mv "$tmp" "$archive"
+	fi
+
+	if ! echo "$LLVM_BPF_SHA256  $archive" | sha256sum -c - >/dev/null 2>&1; then
+		rm -f "$archive"
+		warn "缓存中的预编译 LLVM-BPF 校验失败，回退源码编译"
+		return 0
+	fi
+
+	rm -rf "$SRC_DIR/llvm-bpf" "$SRC_DIR/llvm-bpf-${version}.Linux-x86_64"
+	if ! tar --zstd -xf "$archive" -C "$SRC_DIR"; then
+		warn "解压预编译 LLVM-BPF 失败，回退源码编译"
+		return 0
+	fi
+	if [ ! -x "$SRC_DIR/llvm-bpf/bin/clang" ]; then
+		warn "预编译 LLVM-BPF 缺少 clang，回退源码编译"
+		return 0
+	fi
+	info "预编译 LLVM-BPF 就绪: $(sed -n '1p' "$SRC_DIR/llvm-bpf/.llvm-version" 2>/dev/null || echo "$version")"
 }
 
 while [ $# -gt 0 ]; do
@@ -200,17 +264,44 @@ info "安装 feeds"
 
 # ---------------------------------------------------------------- 配置
 
+# 预编译 LLVM-BPF 必须在 defconfig 之前就位，Kconfig 才会自动选
+# BPF_TOOLCHAIN_PREBUILT；下载或校验失败则自动回退源码编译。
+ensure_llvm_bpf_prebuilt
+
 info "生成 .config"
 cat "$REPO_ROOT/configs/common.config" \
 	"$REPO_ROOT/configs/device/cmcc-a10-ubootmod.config" \
 	"$REPO_ROOT/configs/$CHANNEL.config" > .config
 
-make defconfig
-
-# CCACHE 的 Kconfig 符号在 DEVEL 未开时不可见；defconfig 会把它们当无效行删掉。
-# 所以在 defconfig 之后补，并在下一步确认。
+# DEVEL 必须在 defconfig 前打开，否则 CCACHE 符号不可见，defconfig 会把它
+# 当无效行删掉，并在后续 make 时留下 "configuration is out of sync"。
 grep -q '^CONFIG_DEVEL=y' .config || echo 'CONFIG_DEVEL=y' >> .config
 grep -q '^CONFIG_CCACHE=y' .config || echo 'CONFIG_CCACHE=y' >> .config
+if [ -x "$SRC_DIR/llvm-bpf/bin/clang" ]; then
+	grep -q '^CONFIG_BPF_TOOLCHAIN_PREBUILT=y' .config || \
+		echo 'CONFIG_BPF_TOOLCHAIN_PREBUILT=y' >> .config
+fi
+
+make defconfig
+
+# 双保险：如果 Kconfig 仍把 CCACHE 吞了，补写后重新同步一次。
+if ! grep -q '^CONFIG_CCACHE=y' .config; then
+	warn "defconfig 未保留 CONFIG_CCACHE，补写后重新同步"
+	echo 'CONFIG_DEVEL=y' >> .config
+	echo 'CONFIG_CCACHE=y' >> .config
+	if [ -x "$SRC_DIR/llvm-bpf/bin/clang" ]; then
+		grep -q '^CONFIG_BPF_TOOLCHAIN_PREBUILT=y' .config || \
+			echo 'CONFIG_BPF_TOOLCHAIN_PREBUILT=y' >> .config
+	fi
+	make defconfig
+fi
+
+grep -q '^CONFIG_CCACHE=y' .config || die "defconfig 后 CONFIG_CCACHE 丢失"
+grep -q '^CONFIG_DEVEL=y' .config || die "defconfig 后 CONFIG_DEVEL 丢失"
+if [ -x "$SRC_DIR/llvm-bpf/bin/clang" ] && \
+	! grep -qE '^CONFIG_(BPF_TOOLCHAIN_PREBUILT|USE_LLVM_PREBUILT)=y' .config; then
+	warn "预编译 LLVM-BPF 已就绪，但 Kconfig 未选中 PREBUILT，本轮可能仍会源码编译 LLVM"
+fi
 
 grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_cmcc_a10-ubootmod=y' .config || \
 	die "defconfig 后设备符号丢失: cmcc_a10-ubootmod"
@@ -253,14 +344,16 @@ ccache -z >/dev/null 2>&1 || true
 mkdir -p "$REPO_ROOT/build"
 LOG="$REPO_ROOT/build/${CHANNEL}-$(date +%Y%m%d-%H%M%S).log"
 info "开始编译，-j$JOBS，详细日志 $LOG"
-if make -j"$JOBS" V=s >"$LOG" 2>&1; then
+# CONFIG_GDB 在 Kconfig 里是 hidden default y，写 .config 改不掉；
+# 这里用命令行变量覆盖，跳过不需要的 toolchain/gdb（约 4 分半）。
+if make -j"$JOBS" V=s CONFIG_GDB= >"$LOG" 2>&1; then
 	info "编译完成，日志尾部"
 	tail -25 "$LOG" || true
 else
 	warn "并行编译失败，先看错误摘要，再单线程重试"
 	grep -nE '(^|[^A-Za-z])(Error [0-9]|error:|fatal error|undefined reference|\*\*\* \[)' "$LOG" | head -40 || true
 	tail -200 "$LOG" || true
-	if make -j1 V=sc >>"$LOG" 2>&1; then
+	if make -j1 V=sc CONFIG_GDB= >>"$LOG" 2>&1; then
 		warn "单线程重试通过，判定为并行竞争"
 	else
 		die "编译失败，完整日志: $LOG"
