@@ -152,7 +152,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/build/openwrt-${{ matrix.channel }}/.ccache
-          key: ccache-${{ matrix.channel }}-${{ hashFiles('configs/**') }}
+          # 缓存键只跟通道走，不跟 configs 哈希走：
+          # 改配置不应该让 ccache 另起一条 lineage，否则旧条目很快被挤掉。
+          key: ccache-${{ matrix.channel }}
           restore-keys: |
             ccache-${{ matrix.channel }}-
 
@@ -160,7 +162,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/build/openwrt-${{ matrix.channel }}/dl
-          key: dl-${{ matrix.channel }}-${{ hashFiles('configs/**') }}
+          # dl 是源码 tarball，和配置无关；同样只按通道分线。
+          key: dl-${{ matrix.channel }}
           restore-keys: |
             dl-${{ matrix.channel }}-
 
@@ -217,14 +220,14 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ github.workspace }}/build/openwrt-${{ matrix.channel }}/.ccache
-          key: ccache-${{ matrix.channel }}-${{ hashFiles('configs/**') }}-${{ github.run_id }}
+          key: ccache-${{ matrix.channel }}-${{ github.run_id }}
 
       - name: Save dl
         if: always()
         uses: actions/cache/save@v4
         with:
           path: ${{ github.workspace }}/build/openwrt-${{ matrix.channel }}/dl
-          key: dl-${{ matrix.channel }}-${{ hashFiles('configs/**') }}-${{ github.run_id }}
+          key: dl-${{ matrix.channel }}-${{ github.run_id }}
 
       - name: Publish release
         if: inputs.release == 'yes'
