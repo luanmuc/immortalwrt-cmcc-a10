@@ -74,6 +74,14 @@ Tag 规则：
 
 要升级主题：在我们的 fork 里打新 tag，然后改 `configs/vantage.feed` 的 `;v1.2.2`，重新编译。
 
+## AdGuard Home
+
+按 TK 作者的原版布局构建：
+
+- `adguardhome-core` 只安装 core：`/usr/bin/AdGuardHome/AdGuardHome`
+- `luci-app-adguardhome-tk` 是唯一的服务管理器，使用 `/etc/config/AdGuardHome` 和 `/etc/init.d/AdGuardHome`
+- 不要再选官方 `adguardhome` 包；它还会安装 `/etc/init.d/adguardhome` 和 `/etc/config/adguardhome`，会变成两套服务
+
 ## Release 资产
 
 - `*-squashfs-sysupgrade.itb`

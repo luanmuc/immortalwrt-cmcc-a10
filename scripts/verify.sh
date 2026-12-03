@@ -76,6 +76,41 @@ for prefix in dnsmasq odhcpd ppp wpad; do
 	grep -q "^${prefix}" "$MANIFEST" || fail "manifest is missing a ${prefix} package"
 done
 
+info "check AdGuardHome single service"
+grep -q '^adguardhome-core ' "$MANIFEST" || \
+	fail "manifest is missing adguardhome-core"
+if grep -q '^adguardhome ' "$MANIFEST"; then
+	fail "manifest still contains the official adguardhome package"
+fi
+
+# Inspect the staging rootfs before it is packed into the FIT.  The TK app is
+# the only service manager; the official package must not contribute files.
+ROOTFS=""
+for d in "$SRC_DIR"/build_dir/target-*/root-*; do
+	[ -d "$d" ] || continue
+	if [ -e "$d/usr/bin/AdGuardHome/AdGuardHome" ]; then
+		ROOTFS="$d"
+		break
+	fi
+done
+[ -n "$ROOTFS" ] || fail "cannot find AdGuardHome core in staging rootfs"
+[ -x "$ROOTFS/usr/bin/AdGuardHome/AdGuardHome" ] || \
+	fail "AdGuardHome core is missing or not executable at /usr/bin/AdGuardHome/AdGuardHome"
+[ -f "$ROOTFS/etc/init.d/AdGuardHome" ] || \
+	fail "TK AdGuardHome init is missing"
+[ -f "$ROOTFS/etc/config/AdGuardHome" ] || \
+	fail "TK AdGuardHome config is missing"
+for f in \
+	etc/init.d/adguardhome \
+	etc/config/adguardhome \
+	etc/rc.d/S19adguardhome \
+	etc/uci-defaults/adguardhome; do
+	if [ -e "$ROOTFS/$f" ] || [ -L "$ROOTFS/$f" ]; then
+		fail "official adguardhome service file is present: /$f"
+	fi
+done
+echo "  core: /usr/bin/AdGuardHome/AdGuardHome; service: TK only"
+
 info "check config.buildinfo"
 if [ -f "$OUT/config.buildinfo" ]; then
 	grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_cmcc_a10-ubootmod=y' "$OUT/config.buildinfo" \

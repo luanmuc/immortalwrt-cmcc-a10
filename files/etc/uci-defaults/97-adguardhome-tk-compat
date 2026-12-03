@@ -1,17 +1,17 @@
 #!/bin/sh
-# The image intentionally carries the official adguardhome package only as a
-# source for the AdGuardHome core binary.  The user-facing service is the one
-# from luci-app-adguardhome-tk (/etc/init.d/AdGuardHome).  Keep the official
-# init script disabled so the two services cannot compete for port 53.
+# This image follows the TK author's layout: luci-app-adguardhome-tk is the
+# only service manager, and the core is provided by adguardhome-core at
+# /usr/bin/AdGuardHome/AdGuardHome.
 #
-# Also repair the upstream TK defaults for this board: the core binary lives at
-# /usr/bin/AdGuardHome, and the A10 WAN interface is "wan", not "eth0".
+# Old hybrid images (official adguardhome package + TK app) used the flat path
+# /usr/bin/AdGuardHome.  Repair only that known value (or an empty value);
+# keep a user's custom binpath untouched.
 
 if uci -q get AdGuardHome.AdGuardHome >/dev/null 2>&1; then
 	current="$(uci -q get AdGuardHome.AdGuardHome.binpath)"
 	case "$current" in
-		""|"/usr/bin/AdGuardHome/AdGuardHome")
-			uci -q set AdGuardHome.AdGuardHome.binpath='/usr/bin/AdGuardHome'
+		""|"/usr/bin/AdGuardHome")
+			uci -q set AdGuardHome.AdGuardHome.binpath='/usr/bin/AdGuardHome/AdGuardHome'
 			;;
 	esac
 
@@ -23,6 +23,8 @@ if uci -q get AdGuardHome.AdGuardHome >/dev/null 2>&1; then
 	uci -q commit AdGuardHome
 fi
 
+# Defensive cleanup for an upgrade from the old hybrid image.  New images do
+# not install the official adguardhome package at all.
 if [ -x /etc/init.d/adguardhome ]; then
 	/etc/init.d/adguardhome stop >/dev/null 2>&1 || true
 	/etc/init.d/adguardhome disable >/dev/null 2>&1 || true

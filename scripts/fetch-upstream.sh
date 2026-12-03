@@ -68,21 +68,19 @@ copy_tree "$CACHE/openappfilter/luci-app-oaf" "$SRC_DIR/package/luci-app-oaf"
 
 copy_tree "$CACHE/adguardhome-tk" "$SRC_DIR/package/luci-app-adguardhome-tk"
 
-# luci-app-adguardhome-tk upstream defaults to the layout used by its own
-# core archive: /usr/bin/AdGuardHome/AdGuardHome.  This image gets the core
-# from the official adguardhome package instead, which installs the binary at
-# /usr/bin/AdGuardHome.  Fix every default so enabling the LuCI app does not
-# make its init script look for a nonexistent file.
+# Follow the TK author's original layout: the LuCI app owns the service and
+# expects the core at /usr/bin/AdGuardHome/AdGuardHome.  packages/adguardhome-core
+# installs exactly that file; the official OpenWrt adguardhome package is not
+# selected because it would add a second init/config pair.
 AGH_TK="$SRC_DIR/package/luci-app-adguardhome-tk"
 if [ -d "$AGH_TK/root" ]; then
-	while IFS= read -r -d '' f; do
-		sed -i 's#/usr/bin/AdGuardHome/AdGuardHome#/usr/bin/AdGuardHome#g' "$f"
-	done < <(grep -RIlZ '/usr/bin/AdGuardHome/AdGuardHome' "$AGH_TK/root" || true)
 	# A10's WAN is the DSA port "wan", not "eth0".  The wrong interface name
 	# makes the optional DNS redirect rule apply to the wrong side.
 	sed -i "s/list wan_ifname 'eth0'/list wan_ifname 'wan'/" \
 		"$AGH_TK/root/etc/config/AdGuardHome"
 fi
+
+copy_tree "$REPO_ROOT/packages/adguardhome-core" "$SRC_DIR/package/adguardhome-core"
 
 copy_tree "$CACHE/systools" "$SRC_DIR/package/luci-app-systools"
 copy_tree "$CACHE/jianguoyun" "$SRC_DIR/package/luci-app-jianguoyun-backup"
@@ -92,4 +90,4 @@ copy_tree "$CACHE/jianguoyun" "$SRC_DIR/package/luci-app-jianguoyun-backup"
 copy_tree "$REPO_ROOT/packages/ddnsto" "$SRC_DIR/package/ddnsto"
 copy_tree "$REPO_ROOT/packages/luci-app-ddnsto" "$SRC_DIR/package/luci-app-ddnsto"
 
-info "上游包已就位：OAF / AdGuardHome-TK / SysTools / 坚果云 / DDNSTO"
+info "上游包已就位：OAF / AdGuardHome-TK + core / SysTools / 坚果云 / DDNSTO"

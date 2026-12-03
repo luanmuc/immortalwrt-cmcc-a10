@@ -326,12 +326,19 @@ for pkg in \
 	luci-app-filemanager luci-app-ttyd ttyd \
 	luci-theme-argon \
 	luci-app-systools luci-app-jianguoyun-backup \
-	luci-app-adguardhome-tk luci-i18n-adguardhome-tk-zh-cn adguardhome \
+	luci-app-adguardhome-tk luci-i18n-adguardhome-tk-zh-cn adguardhome-core \
 	ddnsto luci-app-ddnsto \
 	luci-app-oaf appfilter kmod-oaf; do
 	grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || \
 		die "插件 ${pkg} 未选中，检查上游 feed 或 fetch-upstream.sh"
 done
+
+# Only the TK service is allowed.  The official adguardhome package also
+# installs /etc/init.d/adguardhome and /etc/config/adguardhome, which would
+# create a second manager competing for port 53.  Keep it out of the image.
+if grep -q '^CONFIG_PACKAGE_adguardhome=y' .config; then
+	die "官方 adguardhome 包被选中；只允许 adguardhome-core + luci-app-adguardhome-tk"
+fi
 
 # iStoreOS 大首页和商店已按要求移除，不能再被依赖悄悄带回来。
 for pkg in luci-app-quickstart quickstart luci-app-store luci-app-homestyle; do
@@ -494,7 +501,7 @@ CMCC-A10 的 ImmortalWrt ${CHANNEL} 构建，OpenWrt U-Boot 布局。
 - MT7981 无线驱动与 firmware、wpad
 - Vantage 主题与仪表盘（默认主题）
 - Argon 主题、文件管理器、ttyd 网页终端
-- AdGuard Home（官方二进制 + luci-app-adguardhome-tk 界面）
+- AdGuard Home（官方 core 二进制 + luci-app-adguardhome-tk 界面；仅 TK 一套服务）
 - OAF 应用过滤（luci-app-oaf + appfilter + kmod-oaf）
 - DDNSTO / 易有云内网穿透（官方预编译客户端 + LuCI 界面）
 - SysTools、坚果云 WebDAV 备份
