@@ -38,10 +38,14 @@ copy_tree() {
 	local src="$1" dst="$2"
 	rm -rf "$dst"
 	mkdir -p "$dst"
-	# Keep the source tree small; these are CI/build artefacts or docs.
+	# Keep the source tree small; these are CI/build artefacts, docs, or
+	# editor leftovers.  In particular luci-app-oaf upstream contains a Vim
+	# swap file (176 KB) that must never end up in the firmware.
 	tar -C "$src" \
 		--exclude=.git --exclude=.github --exclude=dist \
 		--exclude=tests --exclude=docs \
+		--exclude='*.swp' --exclude='*.swo' --exclude='*~' \
+		--exclude=.DS_Store \
 		-cf - . | tar -C "$dst" -xf -
 }
 
@@ -63,6 +67,23 @@ rm -rf "$SRC_DIR/package/oaf" "$SRC_DIR/package/open-app-filter"
 copy_tree "$CACHE/openappfilter/luci-app-oaf" "$SRC_DIR/package/luci-app-oaf"
 
 copy_tree "$CACHE/adguardhome-tk" "$SRC_DIR/package/luci-app-adguardhome-tk"
+
+# luci-app-adguardhome-tk upstream defaults to the layout used by its own
+# core archive: /usr/bin/AdGuardHome/AdGuardHome.  This image gets the core
+# from the official adguardhome package instead, which installs the binary at
+# /usr/bin/AdGuardHome.  Fix every default so enabling the LuCI app does not
+# make its init script look for a nonexistent file.
+AGH_TK="$SRC_DIR/package/luci-app-adguardhome-tk"
+if [ -d "$AGH_TK/root" ]; then
+	while IFS= read -r -d '' f; do
+		sed -i 's#/usr/bin/AdGuardHome/AdGuardHome#/usr/bin/AdGuardHome#g' "$f"
+	done < <(grep -RIlZ '/usr/bin/AdGuardHome/AdGuardHome' "$AGH_TK/root" || true)
+	# A10's WAN is the DSA port "wan", not "eth0".  The wrong interface name
+	# makes the optional DNS redirect rule apply to the wrong side.
+	sed -i "s/list wan_ifname 'eth0'/list wan_ifname 'wan'/" \
+		"$AGH_TK/root/etc/config/AdGuardHome"
+fi
+
 copy_tree "$CACHE/systools" "$SRC_DIR/package/luci-app-systools"
 copy_tree "$CACHE/jianguoyun" "$SRC_DIR/package/luci-app-jianguoyun-backup"
 

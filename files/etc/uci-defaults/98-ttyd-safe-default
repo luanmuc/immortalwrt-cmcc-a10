@@ -1,0 +1,22 @@
+#!/bin/sh
+# ttyd is included for on-demand web terminal access, but OpenWrt's default
+# root account has an empty password until the administrator sets one.  Do not
+# expose a LAN-accessible terminal during that first-boot window: keep ttyd
+# installed but disabled; the LuCI page can enable it after a root password is
+# configured.
+
+if uci -q get ttyd.@ttyd[0] >/dev/null 2>&1; then
+	current="$(uci -q get ttyd.@ttyd[0].enable)"
+	case "$current" in
+		""|"0")
+			uci -q set ttyd.@ttyd[0].enable='0'
+			uci -q commit ttyd
+			if [ -x /etc/init.d/ttyd ]; then
+				/etc/init.d/ttyd stop >/dev/null 2>&1 || true
+				/etc/init.d/ttyd disable >/dev/null 2>&1 || true
+			fi
+			;;
+	esac
+fi
+
+exit 0

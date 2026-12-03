@@ -1,0 +1,31 @@
+#!/bin/sh
+# The image intentionally carries the official adguardhome package only as a
+# source for the AdGuardHome core binary.  The user-facing service is the one
+# from luci-app-adguardhome-tk (/etc/init.d/AdGuardHome).  Keep the official
+# init script disabled so the two services cannot compete for port 53.
+#
+# Also repair the upstream TK defaults for this board: the core binary lives at
+# /usr/bin/AdGuardHome, and the A10 WAN interface is "wan", not "eth0".
+
+if uci -q get AdGuardHome.AdGuardHome >/dev/null 2>&1; then
+	current="$(uci -q get AdGuardHome.AdGuardHome.binpath)"
+	case "$current" in
+		""|"/usr/bin/AdGuardHome/AdGuardHome")
+			uci -q set AdGuardHome.AdGuardHome.binpath='/usr/bin/AdGuardHome'
+			;;
+	esac
+
+	current_wan="$(uci -q get AdGuardHome.AdGuardHome.wan_ifname)"
+	if [ -z "$current_wan" ] || [ "$current_wan" = "eth0" ]; then
+		uci -q delete AdGuardHome.AdGuardHome.wan_ifname
+		uci -q add_list AdGuardHome.AdGuardHome.wan_ifname='wan'
+	fi
+	uci -q commit AdGuardHome
+fi
+
+if [ -x /etc/init.d/adguardhome ]; then
+	/etc/init.d/adguardhome stop >/dev/null 2>&1 || true
+	/etc/init.d/adguardhome disable >/dev/null 2>&1 || true
+fi
+
+exit 0
