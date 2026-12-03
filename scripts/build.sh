@@ -247,6 +247,9 @@ fi
 
 bash "$REPO_ROOT/scripts/customize.sh" "$SRC_DIR" "$CHANNEL" "$BRANCH" "$SOURCE_COMMIT"
 
+# 第三方插件直接从原生上游拉取并放进 package/，不经过 openwrt-plugins。
+bash "$REPO_ROOT/scripts/fetch-upstream.sh" "$SRC_DIR"
+
 # ---------------------------------------------------------------- feeds
 
 cd "$SRC_DIR"
@@ -316,6 +319,25 @@ done
 for pkg in luci-i18n-vantage-zh-cn luci-i18n-vantage-theme-zh-cn; do
 	grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || \
 		warn "中文翻译包 ${pkg} 未选中，界面可能仍是英文"
+done
+
+# 这些是本次明确要求带上的界面插件；任何一个被 Kconfig 静默丢掉都直接失败。
+for pkg in \
+	luci-app-filemanager luci-app-ttyd ttyd \
+	luci-theme-argon \
+	luci-app-systools luci-app-jianguoyun-backup \
+	luci-app-adguardhome-tk luci-i18n-adguardhome-tk-zh-cn adguardhome \
+	ddnsto luci-app-ddnsto \
+	luci-app-oaf appfilter kmod-oaf; do
+	grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || \
+		die "插件 ${pkg} 未选中，检查上游 feed 或 fetch-upstream.sh"
+done
+
+# iStoreOS 大首页和商店已按要求移除，不能再被依赖悄悄带回来。
+for pkg in luci-app-quickstart quickstart luci-app-store luci-app-homestyle; do
+	if grep -q "^CONFIG_PACKAGE_${pkg}=y" .config; then
+		die "已移除的插件 ${pkg} 又被选中"
+	fi
 done
 
 grep -E '^CONFIG_PACKAGE_(luci-theme-vantage|luci-app-vantage)=' .config
@@ -471,6 +493,11 @@ CMCC-A10 的 ImmortalWrt ${CHANNEL} 构建，OpenWrt U-Boot 布局。
 - LuCI、firewall4、dnsmasq、odhcpd、ppp / pppoe
 - MT7981 无线驱动与 firmware、wpad
 - Vantage 主题与仪表盘（默认主题）
+- Argon 主题、文件管理器、ttyd 网页终端
+- AdGuard Home（官方二进制 + luci-app-adguardhome-tk 界面）
+- OAF 应用过滤（luci-app-oaf + appfilter + kmod-oaf）
+- DDNSTO / 易有云内网穿透（官方预编译客户端 + LuCI 界面）
+- SysTools、坚果云 WebDAV 备份
 - uboot-envtools、mtd、fstools、ethtool
 - 完整清单见附件 \`*.manifest\`
 

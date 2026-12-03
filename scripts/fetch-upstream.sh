@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+#
+# Fetch package sources straight from their native upstream repositories.
+#
+# This deliberately does NOT use luanmuc/openwrt-plugins.  The plugin repo is
+# only an inventory/reference; firmware builds should pull from the original
+# author's repository (or the official ImmortalWrt feeds for packages that are
+# already there).
+#
+# Usage: scripts/fetch-upstream.sh <source-tree>
+
+set -euo pipefail
+
+SRC_DIR="${1:?source directory}"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CACHE="$REPO_ROOT/build/upstream-cache"
+
+die() { echo "fetch-upstream: $*" >&2; exit 1; }
+info() { echo -e "\033[1;32m==>\033[0m $*"; }
+
+[ -d "$SRC_DIR/package" ] || die "not an OpenWrt source tree: $SRC_DIR"
+mkdir -p "$CACHE" "$SRC_DIR/package"
+
+fetch_repo() {
+	local name="$1" url="$2" commit="$3" dir="$CACHE/$1"
+
+	if [ ! -d "$dir/.git" ]; then
+		info "克隆上游 $name"
+		git clone --filter=blob:none "$url" "$dir"
+	fi
+	if ! git -C "$dir" fetch --depth 1 origin "$commit" >/dev/null 2>&1; then
+		git -C "$dir" fetch origin >/dev/null 2>&1 || true
+	fi
+	git -C "$dir" checkout --detach "$commit" >/dev/null
+}
+
+copy_tree() {
+	local src="$1" dst="$2"
+	rm -rf "$dst"
+	mkdir -p "$dst"
+	# Keep the source tree small; these are CI/build artefacts or docs.
+	tar -C "$src" \
+		--exclude=.git --exclude=.github --exclude=dist \
+		--exclude=tests --exclude=docs \
+		-cf - . | tar -C "$dst" -xf -
+}
+
+# Native upstream repositories, pinned to the commits we reviewed.
+fetch_repo openappfilter https://github.com/destan19/OpenAppFilter.git \
+	282ea051b10a4c0ffc67037d631793b655c50b9d
+fetch_repo adguardhome-tk https://github.com/w9315273/luci-app-adguardhome.git \
+	41a19fecf3493a761479188985616467a742f9cf
+fetch_repo systools https://github.com/luanmuc/luci-app-systools.git \
+	14fe54de1efddb3d48666ab1165eff46734727ea
+fetch_repo jianguoyun https://github.com/luanmuc/luci-app-jianguoyun-backup.git \
+	aa2ac00f5be997380832d267514e5154024f1b63
+
+# OAF consists of the LuCI app, the userspace daemon and the kernel module.
+# The backend/kernel module are already packaged in the official ImmortalWrt
+# packages feed (net/open-app-filter); only pull the LuCI app from upstream to
+# avoid defining kmod-oaf twice.
+rm -rf "$SRC_DIR/package/oaf" "$SRC_DIR/package/open-app-filter"
+copy_tree "$CACHE/openappfilter/luci-app-oaf" "$SRC_DIR/package/luci-app-oaf"
+
+copy_tree "$CACHE/adguardhome-tk" "$SRC_DIR/package/luci-app-adguardhome-tk"
+copy_tree "$CACHE/systools" "$SRC_DIR/package/luci-app-systools"
+copy_tree "$CACHE/jianguoyun" "$SRC_DIR/package/luci-app-jianguoyun-backup"
+
+# DDNSTO has no open source: these local package definitions download the
+# official Koolcenter ipk and unpack it at build time.
+copy_tree "$REPO_ROOT/packages/ddnsto" "$SRC_DIR/package/ddnsto"
+copy_tree "$REPO_ROOT/packages/luci-app-ddnsto" "$SRC_DIR/package/luci-app-ddnsto"
+
+info "上游包已就位：OAF / AdGuardHome-TK / SysTools / 坚果云 / DDNSTO"
