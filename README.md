@@ -4,7 +4,7 @@
 
 - 不建源码仓库：编译时浅克隆官方 `immortalwrt/immortalwrt`。
 - 不锁官方源码：stable 追 `openwrt-25.12` 最新，dev 追 `master` 最新；每次构建的实际 commit 写进 `build-info.txt`。
-- 每次手动编译发独立 Release；旧 Release 就是回退包。
+- 每次发布型编译发独立 Release；旧 Release 就是回退包。
 - 默认主题：Vantage，来自我们自己的 fork `luanmuc/luci-theme-vantage`，feed 固定在 `v1.2.2`。
 
 ## 发布通道
@@ -18,6 +18,12 @@ Tag 规则：
 
 - stable：`v25.12-a10.YYYYMMDD-N`
 - dev：`v25.12-dev.YYYYMMDD-N`
+
+## 定时构建
+
+GitHub Actions 每天 UTC 18:00（北京时间次日 02:00）检查一次；以 `2026-12-04` 为锚点，每 5 天真正编译一次 `stable`，并按 `release=yes` 自动发 Release。手动 `Run workflow` 不受 5 天限制。
+
+> GitHub 的 cron 不支持严格“每 5 天”，所以用每日检查 + 日期闸门实现；定时任务只会在默认分支上生效。
 
 ## GitHub Actions
 

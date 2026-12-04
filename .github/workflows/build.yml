@@ -1,8 +1,12 @@
 name: Build CMCC-A10
 
-run-name: "CMCC-A10 · ${{ inputs.channel }} · ${{ inputs.release == 'yes' && 'release' || 'artifact' }}"
+run-name: "CMCC-A10 · ${{ inputs.channel || 'stable' }} · ${{ (inputs.release || 'yes') == 'yes' && 'release' || 'artifact' }}"
 
 on:
+  schedule:
+    # GitHub cron 不支持严格“每 5 天”，这里每天 18:00 UTC 检查一次，
+    # 由 prepare 里的日期闸门决定是否真正编译。
+    - cron: '0 18 * * *'
   workflow_dispatch:
     inputs:
       channel:
@@ -32,7 +36,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-${{ inputs.channel }}-${{ inputs.source_commit || 'latest' }}
+  group: build-${{ inputs.channel || 'stable' }}-${{ inputs.source_commit || 'latest' }}
   cancel-in-progress: false
 
 jobs:
@@ -41,16 +45,43 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.set.outputs.matrix }}
+      skip: ${{ steps.cadence.outputs.skip }}
     steps:
+      - name: Check 5-day cadence
+        id: cadence
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" != "schedule" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "手动触发，跳过 5 天闸门"
+            exit 0
+          fi
+          # 以 2026-12-04 为锚点，每 5 天一个编译日；每天 18:00 UTC 检查一次。
+          ANCHOR=$(date -u -d '2026-12-04 00:00:00' +%s)
+          NOW=$(date -u +%s)
+          DAYS=$(( (NOW - ANCHOR) / 86400 ))
+          if [ $((DAYS % 5)) -ne 0 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "今天不是编译日（距锚点 ${DAYS} 天），跳过"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "今天是编译日（距锚点 ${DAYS} 天）"
+          fi
+
       - name: Build matrix
         id: set
         shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel || 'stable' }}
+          SOURCE_COMMIT: ${{ inputs.source_commit || '' }}
         run: |
-          if [ "${{ inputs.channel }}" = "both" ] && [ -n "${{ inputs.source_commit }}" ]; then
+          if [ "$CHANNEL" = "both" ] && [ -n "$SOURCE_COMMIT" ]; then
             echo "::error::channel=both 时 source_commit 必须留空，否则两个通道会拉同一个 commit"
             exit 1
           fi
-          case "${{ inputs.channel }}" in
+          case "$CHANNEL" in
             both)
               echo 'matrix={"include":[{"channel":"stable"},{"channel":"dev"}]}' >> "$GITHUB_OUTPUT"
               ;;
@@ -69,6 +100,7 @@ jobs:
   build:
     name: ${{ matrix.channel }}
     needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
@@ -175,8 +207,8 @@ jobs:
         run: |
           bash scripts/build.sh \
             --channel "${{ matrix.channel }}" \
-            --release "${{ inputs.release }}" \
-            --source-commit "${{ inputs.source_commit }}" \
+            --release "${{ inputs.release || 'yes' }}" \
+            --source-commit "${{ inputs.source_commit || '' }}" \
             --jobs "$JOBS"
 
       - name: ccache stats
@@ -264,7 +296,7 @@ jobs:
           done
 
       - name: Publish release
-        if: inputs.release == 'yes'
+        if: (inputs.release || 'yes') == 'yes'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -284,7 +316,7 @@ jobs:
           fi
 
       - name: Prune old releases
-        if: inputs.release == 'yes'
+        if: (inputs.release || 'yes') == 'yes'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
