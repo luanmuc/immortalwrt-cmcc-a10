@@ -88,6 +88,17 @@ GitHub Actions 每天 UTC 18:00（北京时间次日 02:00）检查一次；以 
 - `luci-app-adguardhome-tk` 是唯一的服务管理器，使用 `/etc/config/AdGuardHome` 和 `/etc/init.d/AdGuardHome`
 - 不要再选官方 `adguardhome` 包；它还会安装 `/etc/init.d/adguardhome` 和 `/etc/config/adguardhome`，会变成两套服务
 
+默认配置：
+
+- `files/etc/config/AdGuardHome` 已设置 `enabled=1`、`redirect=dnsmasq-upstream`
+- `files/etc/AdGuardHome.yaml` 已内置 DNS 3053、管理页 3000、admin/admin
+- 过滤规则：AdGuard DNS filter、anti-AD、EasyList China，每 24 小时更新
+- 上游：DNSPod / AliDNS DoH，带 223.5.5.5、119.29.29.29 兜底
+- 53 端口仍由 dnsmasq 负责，dnsmasq 转发到 AdGuardHome 的 3053；不会直接抢 53
+- 默认管理页：`http://192.168.1.1:3000`，首次登录后请立即改密码
+
+升级时 `/etc/AdGuardHome.yaml` 和 `/etc/config/AdGuardHome` 会按 OpenWrt 配置保留规则保留，不会被新镜像覆盖。
+
 ## Release 资产
 
 - `*-squashfs-sysupgrade.itb`

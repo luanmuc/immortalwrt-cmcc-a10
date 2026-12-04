@@ -23,6 +23,9 @@ if uci -q get AdGuardHome.AdGuardHome >/dev/null 2>&1; then
 	uci -q commit AdGuardHome
 fi
 
+# 默认 YAML 含管理密码哈希，收紧到 root 可读。
+[ -f /etc/AdGuardHome.yaml ] && chmod 600 /etc/AdGuardHome.yaml
+
 # Defensive cleanup for an upgrade from the old hybrid image.  New images do
 # not install the official adguardhome package at all.
 if [ -x /etc/init.d/adguardhome ]; then

@@ -111,6 +111,25 @@ for f in \
 done
 echo "  core: /usr/bin/AdGuardHome/AdGuardHome; service: TK only"
 
+info "check AdGuardHome default config"
+[ -f "$ROOTFS/etc/AdGuardHome.yaml" ] || \
+	fail "default /etc/AdGuardHome.yaml is missing"
+grep -q '^schema_version: 32$' "$ROOTFS/etc/AdGuardHome.yaml" || \
+	fail "default AdGuardHome.yaml has unexpected schema_version"
+grep -q '^  port: 3053$' "$ROOTFS/etc/AdGuardHome.yaml" || \
+	fail "default AdGuardHome.yaml is not using DNS port 3053"
+grep -q 'anti-ad.net/easylist.txt' "$ROOTFS/etc/AdGuardHome.yaml" || \
+	fail "default AdGuardHome.yaml is missing anti-AD filter"
+grep -q 'easylistchina.txt' "$ROOTFS/etc/AdGuardHome.yaml" || \
+	fail "default AdGuardHome.yaml is missing EasyList China filter"
+grep -q "option enabled '1'" "$ROOTFS/etc/config/AdGuardHome" || \
+	fail "default AdGuardHome UCI config is not enabled"
+grep -q "option redirect 'dnsmasq-upstream'" "$ROOTFS/etc/config/AdGuardHome" || \
+	fail "default AdGuardHome UCI config is not using dnsmasq-upstream"
+grep -q "option httpport '3000'" "$ROOTFS/etc/config/AdGuardHome" || \
+	fail "default AdGuardHome UCI config has unexpected HTTP port"
+echo "  default: enabled, dnsmasq-upstream, port 3053, filters present"
+
 info "check config.buildinfo"
 if [ -f "$OUT/config.buildinfo" ]; then
 	grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_cmcc_a10-ubootmod=y' "$OUT/config.buildinfo" \
