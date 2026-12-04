@@ -94,6 +94,15 @@ for d in "$SRC_DIR"/build_dir/target-*/root-*; do
 	fi
 done
 [ -n "$ROOTFS" ] || fail "cannot find AdGuardHome core in staging rootfs"
+
+info "check MT7981 default EEPROM fallback"
+EEPROM="$ROOTFS/lib/firmware/mediatek/mt7981_eeprom_mt7976_dbdc.bin"
+[ -f "$EEPROM" ] || fail "MT7981 default EEPROM fallback is missing"
+[ "$(stat -c %s "$EEPROM")" -eq 4096 ] || fail "MT7981 default EEPROM is not 4096 bytes"
+[ "$(od -An -tx1 -N2 "$EEPROM" | tr -d ' \n')" = "8179" ] || \
+	fail "MT7981 default EEPROM has unexpected magic"
+echo "  fallback: 4 KiB mt7981_eeprom_mt7976_dbdc.bin present"
+
 [ -x "$ROOTFS/usr/bin/AdGuardHome/AdGuardHome" ] || \
 	fail "AdGuardHome core is missing or not executable at /usr/bin/AdGuardHome/AdGuardHome"
 [ -f "$ROOTFS/etc/init.d/AdGuardHome" ] || \
