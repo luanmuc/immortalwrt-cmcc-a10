@@ -71,14 +71,6 @@ GitHub Actions 每天 UTC 18:00（北京时间次日 02:00）检查一次；以 
 
 **不要刷** `preloader.bin` / `bl31-uboot.fip`。这两个只留在 Actions Artifact 的 `bootloader/` 里，串口救砖时才用；Release 主附件不放，避免误刷。
 
-## 无线校准与 Factory 丢失
-
-CMCC-A10 的 WiFi 校准数据在 `Factory` 分区（offset `0x180000`，size `0x200000`）的前 4 KiB。当前设备的 LAN/WAN MAC 都是本地管理地址，说明 `Factory` 很可能已被擦除或读不到。
-
-镜像内已加入 mt76 的参考 EEPROM `mt7981_eeprom_mt7976_dbdc.bin`。当 `Factory` 内容无效时，`mt7915` 会回退到这份参考校准，先让 2.4G/5G 无线起来；它不是逐机校准，发射功率和接收灵敏度可能不如原厂，MAC 也可能沿用 mt76 默认值。
-
-如果后续拿到原机 `Factory` 备份，优先写回完整 2 MiB，并把 `macaddr@a`、`macaddr@24`、`macaddr@2a` 改回本机 MAC，再切回原厂校准。
-
 ## Vantage 主题
 
 - Fork：`https://github.com/luanmuc/luci-theme-vantage`
