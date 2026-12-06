@@ -152,6 +152,22 @@ if grep -q "enable='0'" "$TTYD_DEFAULT"; then
 	fail "ttyd first-boot default still disables the service"
 fi
 
+info "check LuCI kit modules return baseclass subclasses"
+for kit in \
+	"$ROOTFS/www/luci-static/resources/systools/kit.js" \
+	"$ROOTFS/www/luci-static/resources/jianguoyun/kit.js"; do
+	[ -f "$kit" ] || \
+		fail "LuCI kit module is missing: $kit"
+	grep -q "require baseclass" "$kit" || \
+		fail "LuCI kit module does not require baseclass: $kit"
+	grep -q "return baseclass.extend" "$kit" || \
+		fail "LuCI kit module does not return a baseclass subclass: $kit"
+	if grep -qE '^return[[:space:]]*\{' "$kit"; then
+		fail "LuCI kit module returns a plain object (LuCI 26 factory error): $kit"
+	fi
+done
+echo "  kit modules: baseclass subclasses"
+
 info "check config.buildinfo"
 if [ -f "$OUT/config.buildinfo" ]; then
 	grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_cmcc_a10-ubootmod=y' "$OUT/config.buildinfo" \

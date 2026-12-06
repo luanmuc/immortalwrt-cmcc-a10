@@ -54,10 +54,14 @@ fetch_repo openappfilter https://github.com/destan19/OpenAppFilter.git \
 	282ea051b10a4c0ffc67037d631793b655c50b9d
 fetch_repo adguardhome-tk https://github.com/w9315273/luci-app-adguardhome.git \
 	41a19fecf3493a761479188985616467a742f9cf
+# LuCI 26 requires every required module's factory to return a baseclass
+# subclass.  The 2.1.0-r3 snapshots returned a plain object from kit.js, which
+# makes every view requiring it fail with "factory yields invalid constructor".
+# These releases carry the fix: systools 2.2.0-r2, jianguoyun 2.1.0-r6.
 fetch_repo systools https://github.com/luanmuc/luci-app-systools.git \
-	14fe54de1efddb3d48666ab1165eff46734727ea
+	29594d9d5955ceeecf7b419b859dd847f9b7091e
 fetch_repo jianguoyun https://github.com/luanmuc/luci-app-jianguoyun-backup.git \
-	aa2ac00f5be997380832d267514e5154024f1b63
+	b4613bcd299e758daeacd8d9d1d1a4291fc7ee8e
 
 # OAF consists of the LuCI app, the userspace daemon and the kernel module.
 # The backend/kernel module are already packaged in the official ImmortalWrt
