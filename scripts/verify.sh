@@ -130,6 +130,28 @@ grep -q "option httpport '3000'" "$ROOTFS/etc/config/AdGuardHome" || \
 	fail "default AdGuardHome UCI config has unexpected HTTP port"
 echo "  default: enabled, dnsmasq-upstream, port 3053, filters present"
 
+info "check ttyd default enabled"
+[ -f "$ROOTFS/etc/config/ttyd" ] || \
+	fail "default /etc/config/ttyd is missing"
+grep -q "option enable '1'" "$ROOTFS/etc/config/ttyd" || \
+	fail "default ttyd UCI config is not enabled"
+grep -q "option interface '@lan'" "$ROOTFS/etc/config/ttyd" || \
+	fail "default ttyd UCI config is not bound to @lan"
+grep -q "option port '7681'" "$ROOTFS/etc/config/ttyd" || \
+	fail "default ttyd UCI config has unexpected port"
+grep -q "option command '/bin/login'" "$ROOTFS/etc/config/ttyd" || \
+	fail "default ttyd command is not /bin/login"
+echo "  default: enabled, @lan, port 7681, /bin/login"
+
+TTYD_DEFAULT="$SRC_DIR/files/etc/uci-defaults/98-ttyd-safe-default"
+[ -f "$TTYD_DEFAULT" ] || \
+	fail "ttyd first-boot default script is missing"
+grep -q "enable='1'" "$TTYD_DEFAULT" || \
+	fail "ttyd first-boot default does not enable the service"
+if grep -q "enable='0'" "$TTYD_DEFAULT"; then
+	fail "ttyd first-boot default still disables the service"
+fi
+
 info "check config.buildinfo"
 if [ -f "$OUT/config.buildinfo" ]; then
 	grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_cmcc_a10-ubootmod=y' "$OUT/config.buildinfo" \

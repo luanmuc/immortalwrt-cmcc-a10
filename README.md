@@ -99,6 +99,18 @@ GitHub Actions 每天 UTC 18:00（北京时间次日 02:00）检查一次；以 
 
 升级时 `/etc/AdGuardHome.yaml` 和 `/etc/config/AdGuardHome` 会按 OpenWrt 配置保留规则保留，不会被新镜像覆盖。
 
+## Web 终端（ttyd）
+
+- `ttyd` 默认启用，绑定 `@lan` 的 `7681` 端口，LuCI 的“终端”页直接内嵌 `http://192.168.1.1:7681`。
+- 首次登录 root 没有密码时，LAN 内任何人都能打开这个终端并拿到 root shell。请在第一台设备接入前设置 root 密码；不需要终端时，执行：
+
+```sh
+uci set ttyd.@ttyd[0].enable='0'
+uci commit ttyd
+/etc/init.d/ttyd stop
+/etc/init.d/ttyd disable
+```
+
 ## Release 资产
 
 - `*-squashfs-sysupgrade.itb`
