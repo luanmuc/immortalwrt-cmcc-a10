@@ -290,7 +290,11 @@ if [ -x "$SRC_DIR/llvm-bpf/bin/clang" ]; then
 		echo 'CONFIG_BPF_TOOLCHAIN_PREBUILT=y' >> .config
 fi
 
-make defconfig
+if ! make defconfig 2>&1 | tee "$SRC_DIR/defconfig.log"; then
+	echo "---- defconfig 失败，最后 30 行 ----" >&2
+	tail -30 "$SRC_DIR/defconfig.log" >&2
+	die "make defconfig 失败，见上面的 Kconfig 报错"
+fi
 
 # 双保险：如果 Kconfig 仍把 CCACHE 吞了，补写后重新同步一次。
 if ! grep -q '^CONFIG_CCACHE=y' .config; then
@@ -301,7 +305,7 @@ if ! grep -q '^CONFIG_CCACHE=y' .config; then
 		grep -q '^CONFIG_BPF_TOOLCHAIN_PREBUILT=y' .config || \
 			echo 'CONFIG_BPF_TOOLCHAIN_PREBUILT=y' >> .config
 	fi
-	make defconfig
+	make defconfig 2>&1 | tee -a "$SRC_DIR/defconfig.log"
 fi
 
 grep -q '^CONFIG_CCACHE=y' .config || die "defconfig 后 CONFIG_CCACHE 丢失"
@@ -327,6 +331,22 @@ for pkg in luci-i18n-vantage-zh-cn luci-i18n-vantage-theme-zh-cn; do
 done
 
 # 这些是本次明确要求带上的界面插件；任何一个被 Kconfig 静默丢掉都直接失败。
+# 翻译包的 -zh-cn 后缀来自 LUCI_LC_ALIAS.zh_Hans，个别分支只会生成 -zh_Hans，
+# 两个名字都算选中。
+pkg_enabled() {
+	grep -q "^CONFIG_PACKAGE_$1=y" .config
+}
+dump_config_context() {
+	local pkg="$1"
+	echo "---- .config 里与 ${pkg} 相关的项 ----" >&2
+	grep -iE "${pkg}|turboacc|i18n-vantage" .config >&2 || true
+	echo "---- turboacc po 目录 ----" >&2
+	ls -l "$SRC_DIR/package/luci-app-turboacc/po" >&2 2>/dev/null || true
+	echo "---- 生成的 Kconfig 里的 turboacc 项 ----" >&2
+	grep -c "PACKAGE_luci-i18n-turboacc" "$SRC_DIR/tmp/.config-package.in" 2>/dev/null >&2 || true
+	echo "---- defconfig 里的 Kconfig 报错 ----" >&2
+	grep -iE "recursive dependency|error:" "$SRC_DIR/defconfig.log" 2>/dev/null | head -20 >&2 || true
+}
 for pkg in \
 	luci-app-filemanager luci-app-ttyd ttyd \
 	luci-theme-argon \
@@ -335,8 +355,15 @@ for pkg in \
 	luci-app-adguardhome-tk luci-i18n-adguardhome-tk-zh-cn adguardhome-core \
 	ddnsto luci-app-ddnsto \
 	luci-app-oaf appfilter kmod-oaf; do
-	grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || \
-		die "插件 ${pkg} 未选中，检查上游 feed 或 fetch-upstream.sh"
+	if pkg_enabled "$pkg"; then
+		continue
+	fi
+	# 翻译包的另一种命名（没有 zh-cn 别名时的分支）
+	if [ "${pkg%-zh-cn}" != "$pkg" ] && pkg_enabled "${pkg%-zh-cn}-zh_Hans"; then
+		continue
+	fi
+	dump_config_context "$pkg"
+	die "插件 ${pkg} 未选中，检查上游 feed 或 fetch-upstream.sh"
 done
 
 # Only the TK service is allowed.  The official adguardhome package also
