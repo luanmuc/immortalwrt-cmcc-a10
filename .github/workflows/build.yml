@@ -250,17 +250,61 @@ jobs:
           rm -rf "$SRC/build_dir" "$SRC/tmp"
           df -h . | tail -1
 
+      - name: Cache space check
+        id: cache-space
+        if: steps.build.outcome == 'success'
+        run: |
+          # actions/cache/save 的 tar 临时文件落在 RUNNER_TEMP 所在分区。
+          # 空间不足时它只打 warning、步骤仍返回 success；如果照旧往下走，
+          # Drop 会把唯一一份旧缓存删掉，下一轮从零开始。
+          tmp="${RUNNER_TEMP:-/home/runner/work/_temp}"
+          avail=$(df -Pk "$tmp" | awk 'NR==2{print $4}')
+          echo "缓存临时目录 $tmp 可用 ${avail}KB"
+          if [ "${avail:-0}" -ge 4194304 ]; then
+            echo "can_save=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "can_save=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::缓存临时空间不足 4G，跳过缓存保存；本轮固件不受影响"
+          fi
+
       - name: Save ccache
         id: save-ccache
-        if: steps.build.outcome == 'success'
+        if: steps.build.outcome == 'success' && steps.cache-space.outputs.can_save == 'true'
+        # 缓存保存失败不能连累 Release：只影响下一轮速度。
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ${{ github.workspace }}/build/openwrt-${{ matrix.channel }}/.ccache
           key: ccache-${{ matrix.channel }}-${{ github.run_id }}
 
+      - name: Verify ccache saved
+        id: verify-ccache
+        if: steps.save-ccache.outcome == 'success'
+        # 校验只决定要不要删旧缓存，失败不能连累 Release。
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # actions/cache/save 会把「存档没传完」当 warning 返回 success，
+          # 只能回查 API 里有没有这个 key。
+          key="ccache-${{ matrix.channel }}-${{ github.run_id }}"
+          for i in 1 2 3 4 5; do
+            found="$(gh api --paginate "repos/${{ github.repository }}/actions/caches?per_page=100" \
+              --jq ".actions_caches[] | select(.key == \"$key\") | .size_in_bytes" || true)"
+            if [ -n "$found" ]; then
+              echo "ccache 已入库 $key -> $((found/1024/1024))MB"
+              exit 0
+            fi
+            echo "第 $i 次未查到 $key，等 10 秒"
+            sleep 10
+          done
+          echo "::error::ccache 未入库，跳过清理旧缓存"
+          exit 1
+
       - name: Save dl
         id: save-dl
-        if: steps.build.outcome == 'success' && steps.dl-cache.outputs.cache-hit != 'true'
+        if: steps.build.outcome == 'success' && steps.cache-space.outputs.can_save == 'true' && steps.dl-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ${{ github.workspace }}/build/openwrt-${{ matrix.channel }}/dl
@@ -268,8 +312,30 @@ jobs:
           # 不再每轮新增 1.4GB 缓存把 10GB 配额吃满。
           key: dl-${{ matrix.channel }}
 
+      - name: Verify dl cache
+        id: verify-dl
+        if: steps.save-dl.outcome == 'success' || steps.dl-cache.outputs.cache-hit == 'true'
+        # 校验只决定要不要删旧缓存，失败不能连累 Release。
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          key="dl-${{ matrix.channel }}"
+          for i in 1 2 3 4 5; do
+            found="$(gh api --paginate "repos/${{ github.repository }}/actions/caches?per_page=100" \
+              --jq ".actions_caches[] | select(.key == \"$key\") | .size_in_bytes" || true)"
+            if [ -n "$found" ]; then
+              echo "dl 缓存已入库 $key -> $((found/1024/1024))MB"
+              exit 0
+            fi
+            echo "第 $i 次未查到 $key，等 10 秒"
+            sleep 10
+          done
+          echo "::error::dl 缓存未入库，跳过清理旧缓存"
+          exit 1
+
       - name: Drop old ccache
-        if: steps.save-ccache.outcome == 'success'
+        if: steps.verify-ccache.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -283,7 +349,7 @@ jobs:
           done
 
       - name: Drop old dl
-        if: steps.build.outcome == 'success' && (steps.save-dl.outcome == 'success' || steps.dl-cache.outputs.cache-hit == 'true')
+        if: steps.verify-dl.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

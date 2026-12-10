@@ -265,6 +265,11 @@ fi
 info "安装 feeds"
 ./scripts/feeds install -a
 
+# Vantage 的侧栏默认展开是构建期补丁：改 feed 里的主题源码，锚点找不到
+# 直接失败。放在 feeds update 之后，避免 feed 更新把改动冲掉。
+python3 "$REPO_ROOT/scripts/patch-vantage-rail-default.py" "$SRC_DIR" || \
+	die "Vantage 侧栏默认值补丁失败"
+
 # ---------------------------------------------------------------- 配置
 
 # 预编译 LLVM-BPF 必须在 defconfig 之前就位，Kconfig 才会自动选
@@ -326,6 +331,7 @@ for pkg in \
 	luci-app-filemanager luci-app-ttyd ttyd \
 	luci-theme-argon \
 	luci-app-systools luci-app-jianguoyun-backup \
+	luci-app-turboacc luci-i18n-turboacc-zh-cn \
 	luci-app-adguardhome-tk luci-i18n-adguardhome-tk-zh-cn adguardhome-core \
 	ddnsto luci-app-ddnsto \
 	luci-app-oaf appfilter kmod-oaf; do

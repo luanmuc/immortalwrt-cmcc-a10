@@ -57,11 +57,19 @@ fetch_repo adguardhome-tk https://github.com/w9315273/luci-app-adguardhome.git \
 # LuCI 26 requires every required module's factory to return a baseclass
 # subclass.  The 2.1.0-r3 snapshots returned a plain object from kit.js, which
 # makes every view requiring it fail with "factory yields invalid constructor".
-# These releases carry the fix: systools 2.2.0-r2, jianguoyun 2.1.0-r6.
+# Pinned releases: systools 2.2.0-r7, jianguoyun 2.1.0-r11.
+# 2026-12-10: fixes for update-page version comparison, slow WebDAV transfers
+# hanging for 30 minutes, and leftover packages after a failed download.
 fetch_repo systools https://github.com/luanmuc/luci-app-systools.git \
-	29594d9d5955ceeecf7b419b859dd847f9b7091e
+	b725d85af0b578ac2a57e8bad0ac448fc6d6c00c
 fetch_repo jianguoyun https://github.com/luanmuc/luci-app-jianguoyun-backup.git \
-	b4613bcd299e758daeacd8d9d1d1a4291fc7ee8e
+	d73f811b4a6c42e53c5ed91d879a0c1bfd359c0e
+# Turbo ACC only ships the LuCI frontend (Flow Offload / FullCone / BBR).
+# Shortcut-FE needs extra kernel hacks and the patched firewall4/nftables from
+# add_turboacc.sh, which we deliberately do not apply: ImmortalWrt's firewall4
+# and nftables already carry the fullcone patch, and MT7981 has no SFE driver.
+fetch_repo turboacc https://github.com/chenmozhijin/turboacc.git \
+	530092c532839efb96e9f328d34dbf3adff4b557
 
 # OAF consists of the LuCI app, the userspace daemon and the kernel module.
 # The backend/kernel module are already packaged in the official ImmortalWrt
@@ -88,10 +96,11 @@ copy_tree "$REPO_ROOT/packages/adguardhome-core" "$SRC_DIR/package/adguardhome-c
 
 copy_tree "$CACHE/systools" "$SRC_DIR/package/luci-app-systools"
 copy_tree "$CACHE/jianguoyun" "$SRC_DIR/package/luci-app-jianguoyun-backup"
+copy_tree "$CACHE/turboacc/luci-app-turboacc" "$SRC_DIR/package/luci-app-turboacc"
 
 # DDNSTO has no open source: these local package definitions download the
 # official Koolcenter ipk and unpack it at build time.
 copy_tree "$REPO_ROOT/packages/ddnsto" "$SRC_DIR/package/ddnsto"
 copy_tree "$REPO_ROOT/packages/luci-app-ddnsto" "$SRC_DIR/package/luci-app-ddnsto"
 
-info "上游包已就位：OAF / AdGuardHome-TK + core / SysTools / 坚果云 / DDNSTO"
+info "上游包已就位：OAF / AdGuardHome-TK + core / SysTools / 坚果云 / Turbo ACC / DDNSTO"

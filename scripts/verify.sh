@@ -152,6 +152,28 @@ if grep -q "enable='0'" "$TTYD_DEFAULT"; then
 	fail "ttyd first-boot default still disables the service"
 fi
 
+info "check Turbo ACC defaults"
+[ -f "$ROOTFS/etc/config/turboacc" ] || \
+	fail "default /etc/config/turboacc is missing"
+grep -q "option sw_flow '1'" "$ROOTFS/etc/config/turboacc" || \
+	fail "Turbo ACC is not enabling software flow offload"
+grep -q "option hw_flow '0'" "$ROOTFS/etc/config/turboacc" || \
+	fail "Turbo ACC enables hardware offload, which MT7981 cannot do without HNAT"
+grep -q "option sfe_flow '0'" "$ROOTFS/etc/config/turboacc" || \
+	fail "Turbo ACC enables Shortcut-FE, which is not built"
+grep -q "option bbr_cca '1'" "$ROOTFS/etc/config/turboacc" || \
+	fail "Turbo ACC does not enable BBR"
+[ -x "$ROOTFS/etc/init.d/turboacc" ] || \
+	fail "Turbo ACC init script is missing"
+[ -f "$ROOTFS/usr/lib/lua/luci/controller/turboacc.lua" ] || \
+	fail "Turbo ACC Lua controller is missing (luci-compat/luasrc not installed)"
+for mod in nft_flow_offload tcp_bbr nft_fullcone; do
+	if ! ls "$ROOTFS"/lib/modules/*/"$mod".ko >/dev/null 2>&1; then
+		fail "kernel module $mod is missing from the rootfs"
+	fi
+done
+echo "  turboacc: sw_flow=1, hw_flow=0, sfe=0, fullcone=1, bbr=1; modules present"
+
 info "check LuCI kit modules return baseclass subclasses"
 for kit in \
 	"$ROOTFS/www/luci-static/resources/systools/kit.js" \

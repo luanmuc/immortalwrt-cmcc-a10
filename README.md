@@ -37,6 +37,8 @@ GitHub Actions 每天 UTC 18:00（北京时间次日 02:00）检查一次；以 
 
 `release=yes` 时 stable 发 Latest、dev 发 Pre-release；`release=no` 只上传 Actions Artifact。发布后自动保留最近 10 个 stable、5 个 dev，更旧的 Release 连同 tag 一起删掉。
 
+构建缓存（ccache / dl）在保存前会先检查临时空间，保存后再用 GitHub API 回查 key 确认真的入库；只有确认成功才删旧缓存。缓存保存或校验失败只影响下一轮速度，不会让 Release 这一步被跳过。
+
 ## 本地编译
 
 要求 Linux x86_64、非 root、至少 25GB 空闲磁盘（建议 40GB 以上）。
@@ -79,6 +81,16 @@ GitHub Actions 每天 UTC 18:00（北京时间次日 02:00）检查一次；以 
 - 默认主题：`files/etc/uci-defaults/zzzz-vantage-theme` 在首次启动时把 `luci.main.mediaurlbase` 设为 `/luci-static/vantage`
 
 要升级主题：在我们的 fork 里打新 tag，然后改 `configs/vantage.feed` 的 `;v1.2.2`，重新编译。
+
+侧栏默认是展开的（图标 + 文字）：构建时 `scripts/patch-vantage-rail-default.py` 把首次访问的默认值改成 `pinned`，用户主动收起会记成 `collapsed`。上游改了这段锚点会直接构建失败，不会静默失效。
+
+## Turbo ACC（网络加速）
+
+- 前端：`luci-app-turboacc`，来自 `chenmozhijin/turboacc` 的 `luci` 分支，由 `scripts/fetch-upstream.sh` 固定 commit 拉取；菜单在“网络 → Turbo ACC”
+- 只编前端，不带 Shortcut-FE：SFE 需要额外内核 hack 和替换过的 firewall4/nftables，本机没有 SFE 驱动；页面上保留 Flow Offload / FullCone / BBR 三项
+- 默认值（`files/etc/config/turboacc`）：`sw_flow=1`、`hw_flow=0`、`sfe_flow=0`、`fullcone_nat=1`、`fullcone6=0`、`bbr_cca=1`
+- MT7981 在主线内核里没有 nft 硬件分流，`hw_flow` 保持 0；FullCone 由 `kmod-nft-fullcone` + ImmortalWrt 自带的 firewall4 fullcone 补丁提供
+- 页面依赖 `luci-compat` / `luci-lua-runtime`（Lua CBI），这两个包会作为依赖自动装入
 
 ## AdGuard Home
 
