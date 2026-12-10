@@ -174,6 +174,14 @@ for mod in nft_flow_offload tcp_bbr nft_fullcone; do
 done
 echo "  turboacc: sw_flow=1, hw_flow=0, sfe=0, fullcone=1, bbr=1; modules present"
 
+# 翻译包在 defconfig 里可能只到 m；真正的判据是 lmo 进了 rootfs。
+info "check Chinese translations"
+for lmo in turboacc.zh-cn.lmo AdGuardHome.zh-cn.lmo; do
+	[ -f "$ROOTFS/usr/lib/lua/luci/i18n/$lmo" ] || \
+		fail "缺少中文翻译 $lmo（翻译包没进镜像）"
+done
+echo "  i18n: turboacc / AdGuardHome zh-cn lmo present"
+
 info "check LuCI kit modules return baseclass subclasses"
 for kit in \
 	"$ROOTFS/www/luci-static/resources/systools/kit.js" \

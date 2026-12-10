@@ -336,6 +336,10 @@ done
 pkg_enabled() {
 	grep -q "^CONFIG_PACKAGE_$1=y" .config
 }
+# 翻译包在部分分支上只能到 m；镜像里是否真的装上，交给 verify.sh 查 .lmo。
+pkg_present() {
+	grep -qE "^CONFIG_PACKAGE_$1=(y|m)$" .config
+}
 dump_config_context() {
 	local pkg="$1"
 	echo "---- .config 里与 ${pkg} 相关的项 ----" >&2
@@ -344,6 +348,8 @@ dump_config_context() {
 	ls -l "$SRC_DIR/package/luci-app-turboacc/po" >&2 2>/dev/null || true
 	echo "---- 生成的 Kconfig 里的 turboacc 项 ----" >&2
 	grep -c "PACKAGE_luci-i18n-turboacc" "$SRC_DIR/tmp/.config-package.in" 2>/dev/null >&2 || true
+	echo "---- 语言开关 ----" >&2
+	grep -E "^CONFIG_LUCI_LANG_zh_Hans" .config >&2 || true
 	echo "---- defconfig 里的 Kconfig 报错 ----" >&2
 	grep -iE "recursive dependency|error:" "$SRC_DIR/defconfig.log" 2>/dev/null | head -20 >&2 || true
 }
@@ -359,7 +365,10 @@ for pkg in \
 		continue
 	fi
 	# 翻译包的另一种命名（没有 zh-cn 别名时的分支）
-	if [ "${pkg%-zh-cn}" != "$pkg" ] && pkg_enabled "${pkg%-zh-cn}-zh_Hans"; then
+	if [ "${pkg%-zh-cn}" != "$pkg" ] && pkg_present "${pkg%-zh-cn}-zh_Hans"; then
+		continue
+	fi
+	if [ "${pkg%-zh-cn}" != "$pkg" ] && pkg_present "$pkg"; then
 		continue
 	fi
 	dump_config_context "$pkg"
