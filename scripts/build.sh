@@ -404,6 +404,37 @@ fi
 
 # ---------------------------------------------------------------- 编译
 
+# 闭源 ipk（DDNSTO）只有 Koolcenter 一个源，而且会 403/限流；buildroot 的
+# 下载不带重试，一次失败就整轮终止。这里先按包 Makefile 里的 URL/HASH 带
+# 重试预取，校验通过后 make download 直接跳过。
+prefetch_pkg() {
+	local mk="$1" file url hash
+	file=$(sed -n 's/^PKG_SOURCE:=//p' "$mk" | head -1)
+	url=$(sed -n 's/^PKG_SOURCE_URL:=//p' "$mk" | head -1)
+	hash=$(sed -n 's/^PKG_HASH:=//p' "$mk" | head -1)
+	[ -n "$file" ] && [ -n "$url" ] && [ -n "$hash" ] || return 0
+	mkdir -p dl
+	if [ -s "dl/$file" ] && [ "$(sha256sum "dl/$file" | cut -d" " -f1)" = "$hash" ]; then
+		return 0
+	fi
+	rm -f "dl/$file" "dl/$file.part"
+	local i
+	for i in 1 2 3 4 5; do
+		if curl -fsSL --retry 2 --retry-delay 5 --retry-all-errors \
+			-A "immortalwrt-cmcc-a10-build" -o "dl/$file.part" "$url/$file"; then
+			mv "dl/$file.part" "dl/$file"
+			break
+		fi
+		warn "$file 下载失败（第 $i 次），10 秒后重试"
+		sleep 10
+	done
+	[ -s "dl/$file" ] || die "无法下载 $file"
+	[ "$(sha256sum "dl/$file" | cut -d" " -f1)" = "$hash" ] || \
+		die "$file 哈希与 Makefile 不一致，上游可能又重发了"
+}
+prefetch_pkg "$REPO_ROOT/packages/ddnsto/Makefile"
+prefetch_pkg "$REPO_ROOT/packages/luci-app-ddnsto/Makefile"
+
 info "下载软件包源码"
 make download -j16
 find dl -size -1024c -delete 2>/dev/null || true
