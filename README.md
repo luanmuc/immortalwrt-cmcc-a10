@@ -92,6 +92,13 @@ GitHub Actions 每天 UTC 18:00（北京时间次日 02:00）检查一次；以 
 - MT7981 在主线内核里没有 nft 硬件分流，`hw_flow` 保持 0；FullCone 由 `kmod-nft-fullcone` + ImmortalWrt 自带的 firewall4 fullcone 补丁提供
 - 页面依赖 `luci-compat` / `luci-lua-runtime`（Lua CBI），这两个包会作为依赖自动装入
 
+## 内存释放
+
+- 包：`luci-app-ramfree`，来自 ImmortalWrt 官方 luci feed，是 ucode 原生应用（不是 Lua），不需要额外依赖
+- 菜单：状态 → 释放内存；点一下执行 `sync && echo 3 > /proc/sys/vm/drop_caches`，然后回到概览页
+- 它清的是 page cache / dentry / inode 缓存，不会动正在运行的程序占用的内存；所以按钮点完“已用”会掉一截，但可用内存主要看 Available，别指望它解决真实的内存压力
+- 没有常驻进程、没有定时任务，装上不占运行资源
+
 ## AdGuard Home
 
 按 TK 作者的原版布局构建：

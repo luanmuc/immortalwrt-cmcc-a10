@@ -174,6 +174,15 @@ for mod in nft_flow_offload tcp_bbr nft_fullcone; do
 done
 echo "  turboacc: sw_flow=1, hw_flow=0, sfe=0, fullcone=1, bbr=1; modules present"
 
+info "check RAM release app"
+for f in \
+	"$ROOTFS/usr/share/luci/menu.d/luci-app-ramfree.json" \
+	"$ROOTFS/usr/share/rpcd/acl.d/luci-app-ramfree.json" \
+	"$ROOTFS/usr/share/ucode/luci/controller/ramfree.uc"; do
+	[ -f "$f" ] || fail "内存释放插件缺少文件: $f"
+done
+echo "  ramfree: menu + acl + ucode controller present"
+
 # 翻译包在 defconfig 里可能只到 m；真正的判据是 lmo 进了 rootfs。
 info "check Chinese translations"
 for lmo in turboacc.zh-cn.lmo AdGuardHome.zh-cn.lmo; do
