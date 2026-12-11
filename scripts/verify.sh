@@ -183,6 +183,13 @@ for f in \
 done
 echo "  ramfree: menu + acl + ucode controller present"
 
+info "check zram swap"
+[ -x "$ROOTFS/etc/init.d/zram" ] || fail "zram init script is missing"
+[ -e "$ROOTFS/etc/rc.d/S15zram" ] || fail "zram is not enabled at boot (no rc.d/S15zram)"
+ls "$ROOTFS"/lib/modules/*/zram.ko >/dev/null 2>&1 || \
+	fail "kmod-zram (zram.ko) is missing from the rootfs"
+echo "  zram: init script + boot symlink + zram.ko present"
+
 # 翻译包在 defconfig 里可能只到 m；真正的判据是 lmo 进了 rootfs。
 info "check Chinese translations"
 for lmo in turboacc.zh-cn.lmo AdGuardHome.zh-cn.lmo; do

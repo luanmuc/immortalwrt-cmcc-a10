@@ -357,6 +357,7 @@ for pkg in \
 	luci-app-filemanager luci-app-ttyd ttyd \
 	luci-theme-argon \
 	luci-app-systools luci-app-jianguoyun-backup luci-app-ramfree \
+	zram-swap \
 	luci-app-turboacc luci-i18n-turboacc-zh-cn \
 	luci-app-adguardhome-tk luci-i18n-adguardhome-tk-zh-cn adguardhome-core \
 	ddnsto luci-app-ddnsto \

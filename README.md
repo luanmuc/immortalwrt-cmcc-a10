@@ -99,6 +99,22 @@ GitHub Actions 每天 UTC 18:00（北京时间次日 02:00）检查一次；以 
 - 它清的是 page cache / dentry / inode 缓存，不会动正在运行的程序占用的内存；所以按钮点完“已用”会掉一截，但可用内存主要看 Available，别指望它解决真实的内存压力
 - 没有常驻进程、没有定时任务，装上不占运行资源
 
+## zram 压缩内存
+
+- 包：`zram-swap` + `kmod-zram`，OpenWrt 自带；开机由 `/etc/init.d/zram`（START=15）建一个 zram 块设备当 swap
+- 默认大小是 `MemTotal / 2`，A10 的 256MB 机器约 120MB；压缩算法默认 `lzo`，压缩比通常 2–3 倍
+- 也就是说实际相当于多出 200–300MB 可换出的空间，比“释放内存”按钮对内存压力更有用；代价是换出/换入要烧一点 CPU
+- 想改大小或算法（`lz4` 需要内核带 `kmod-lib-lz4`）：
+
+```sh
+uci set system.@system[0].zram_size_mb='160'
+uci set system.@system[0].zram_comp_algo='lz4'
+uci commit system
+/etc/init.d/zram restart
+```
+
+- 看效果：`/etc/init.d/zram status`（压缩比、实际占用），或 `cat /proc/swaps`
+
 ## AdGuard Home
 
 按 TK 作者的原版布局构建：
