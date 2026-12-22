@@ -1,8 +1,9 @@
 #
 # LuCI interface for DDNSTO / 易有云内网穿透
 #
-# 官方 luci-app-ddnsto.ipk 4.2.8-r2 只有预编译文件，没有独立源码仓库。
+# 官方 luci-app-ddnsto.ipk 4.2.8-r4 只有预编译文件，没有独立源码仓库。
 # 2026-12-11: 上游在同一 URL 下重发了 4.2.8-r2，旧哈希已失效（约 76KB）。
+# 2026-12-22: 上游再次重发为 4.2.8-r4（约 93KB），哈希再次更新。
 # 从 Koolcenter 官方地址拉取后在构建时解包。
 #
 
@@ -10,11 +11,11 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-ddnsto
 PKG_VERSION:=4.2.8
-PKG_RELEASE:=2
+PKG_RELEASE:=4
 
 PKG_SOURCE:=luci-app-ddnsto.ipk
 PKG_SOURCE_URL:=https://fw.koolcenter.com/binary/ddnsto/openwrt
-PKG_HASH:=9cb763583fbd51f08fd170b503ce19f1154d2e3ba9771661532be193536c8a14
+PKG_HASH:=514862971d3db40be5c0561c608cd30a629e5bf4ca136989ada59f381368c727
 
 PKG_LICENSE:=Proprietary
 PKG_MAINTAINER:=DDNSTO <https://www.ddnsto.com>

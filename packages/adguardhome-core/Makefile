@@ -14,12 +14,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=adguardhome-core
-PKG_VERSION:=1.0.0
+PKG_VERSION:=1.0.3
 PKG_RELEASE:=1
 
 PKG_SOURCE:=AdGuardHome_linux_arm64.tar.gz
 PKG_SOURCE_URL:=https://github.com/AdguardTeam/AdGuardHome/releases/download/v$(PKG_VERSION)
-PKG_HASH:=f5c331d29580726179d3119c0464ddacd6fdcd487a0a9e108532f58fdf772604
+PKG_HASH:=87ccc0d235f4d6b1746ca173d4df9e6badda0a03ff91c499c4bf6d2df78cee45
 PKG_BUILD_DIR:=$(BUILD_DIR)/adguardhome-core-$(PKG_VERSION)
 
 PKG_LICENSE:=GPL-3.0-only
