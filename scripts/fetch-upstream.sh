@@ -52,8 +52,11 @@ copy_tree() {
 # Native upstream repositories, pinned to the commits we reviewed.
 fetch_repo openappfilter https://github.com/destan19/OpenAppFilter.git \
 	282ea051b10a4c0ffc67037d631793b655c50b9d
+# Pinned release: v2.9.0-1 (2026-12-28).  Adds YAML config overwrite
+# protection, core update/restore verification, and plugin version /
+# update notices in LuCI.
 fetch_repo adguardhome-tk https://github.com/w9315273/luci-app-adguardhome.git \
-	41a19fecf3493a761479188985616467a742f9cf
+	5cdf89399c14c5ebc372bd9b8eaa799583d02ea0
 # LuCI 26 requires every required module's factory to return a baseclass
 # subclass.  The 2.1.0-r3 snapshots returned a plain object from kit.js, which
 # makes every view requiring it fail with "factory yields invalid constructor".
